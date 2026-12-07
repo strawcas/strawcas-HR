@@ -107,6 +107,8 @@ At each implementation phase, verify the checkboxes, obtain the independent revi
 
 The local suite uses SQLite and stubbed Supabase Auth and Storage. PostgreSQL migrations and concurrent operations run in a disposable Docker database. The documented migration command reached revision `0005` on an empty database.
 
-The development Supabase project, private bucket, designated invitation inboxes, and privacy notice confirmation are still needed for live acceptance. Staff provisioning, duplicate invitation reconciliation, repeatable seeding, and private document authorization were exercised with isolated data and service substitutes. Direct Supabase object denial, live email delivery, and the configured development intake-to-decision walkthrough remain pending.
+The updated database URL matched the configured Supabase project and passed a read-only query. The database has no Alembic version table, and the project reports public signup enabled and zero private buckets. The real-config Vite proxy and FastAPI health endpoint passed. The backend reported no browser publishable key configured.
+
+The development target, Auth signup and redirect configuration, private bucket, designated invitation inboxes, and privacy notice confirmation are still needed for live acceptance. Staff provisioning, duplicate invitation reconciliation, repeatable seeding, and private document authorization were exercised with isolated data and service substitutes. Direct Supabase object denial, live email delivery, and the configured development intake-to-decision walkthrough remain pending.
 
 Independent reviews led to the database row-level security migration, provider invitation reconciliation, locked administrator authorization, private-bucket validation, replay handling for stage changes, and fixes to keyboard focus and browser uploads.

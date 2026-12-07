@@ -49,4 +49,10 @@ Run `npm run cleanup:documents` against the designated development project to re
 
 The offline run passed 13 pytest tests, 10 Vitest tests, and 3 Playwright tests. The 3 PostgreSQL tests passed, and the migration command reached Alembic revision `0005` on an empty disposable database. Backend coverage reached 91.3%. Frontend line coverage reached 95.8%. The development smoke check used an isolated SQLite override and confirmed that the Vite health proxy responded and both processes stopped.
 
-Live Supabase verification remains pending. The existing database setting did not parse as a connection URL. Live acceptance requires a valid URL for the designated development project, a private bucket, designated invitation inboxes, and confirmation of the public privacy notice. No live verification costs were incurred.
+### Supabase preflight
+
+The updated database URL matches the Supabase project URL and passed a read-only PostgreSQL query. FastAPI and Vite started with the configured environment, and the proxied health endpoint returned `{"status":"ok"}`.
+
+The database has no Alembic version table. Supabase reports email sign-in and public signup enabled. The configured server key authenticated the read-only Auth and Storage requests, and Storage reported zero private buckets. The workspace is still missing `SUPABASE_PUBLISHABLE_KEY` and an explicit development target for provisioning.
+
+Live acceptance remains pending. Before provisioning, confirm the development target and migrations, designate a private résumé bucket and two test inboxes, configure the Auth signup and invitation redirect settings, and approve the public privacy notice. The preflight issued only read requests and sent no email.
