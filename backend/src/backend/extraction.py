@@ -10,6 +10,11 @@ from backend.openrouter import OpenRouter
 from backend.resume_text import minimized_text
 
 EMAIL_FIELD = TypeAdapter(EmailStr)
+CONTACT_EMAIL = re.compile(r"[\w.+-]+@[\w.-]+\.[a-z]+", re.IGNORECASE)
+CONTACT_PHONE = re.compile(
+    r"(?im)^\s*(?:(?:phone|mobile|tel(?:ephone)?)\s*:\s*)?(\+?[0-9][0-9 ().-]{6,}[0-9])\s*$"
+)
+LABELED_NAME = re.compile(r"(?im)^\s*(?:full name|name)\s*:[ \t]*([^\r\n]{2,160})$")
 
 
 class StrictOutput(BaseModel):
@@ -40,6 +45,27 @@ def normalized(value: str) -> str:
 
 def digits(value: str) -> str:
     return re.sub(r"\D", "", value)
+
+
+def unambiguous(values: list[str]) -> str | None:
+    unique = {value.casefold(): value for raw in values if (value := raw.strip())}
+    return next(iter(unique.values())) if len(unique) == 1 else None
+
+
+def contact_hints(result: Extraction, text: str) -> None:
+    if result.name is None:
+        result.name = unambiguous(LABELED_NAME.findall(text))
+    if result.email is None:
+        email = unambiguous(CONTACT_EMAIL.findall(text))
+        if email:
+            try:
+                result.email = EMAIL_FIELD.validate_python(email)
+            except ValidationError:
+                pass
+    if result.phone is None:
+        result.phone = unambiguous(
+            [number for number in CONTACT_PHONE.findall(text) if 10 <= len(digits(number)) <= 15]
+        )
 
 
 def validate_sources(result: Qualifications, text: str) -> None:
@@ -75,6 +101,7 @@ def validate_sources(result: Qualifications, text: str) -> None:
                 and any(phone == digits(number) for number in numbers)
             ):
                 result.phone = None
+        contact_hints(result, text)
 
 
 def extract[T: Qualifications](
@@ -93,6 +120,13 @@ def extract[T: Qualifications](
     provider = None
     status = 200
     try:
+        scope = (
+            "Copy the applicant's full name, email, and phone from the contact header whenever present. "
+            "These three fields are requested separately from qualifications. Use null only when a "
+            "contact field is missing. Keep the full literal name, including suffixes."
+            if schema is Extraction
+            else "Include qualifications only and leave out personal contact information."
+        )
         reply = router.complete(
             model,
             [
@@ -104,7 +138,7 @@ def extract[T: Qualifications](
                         "certifications. For each fact, put the shortest exact value in value and the line "
                         "containing it in evidence. For example, Technical skills: SQL supports value SQL and "
                         "evidence Technical skills: SQL. Include documented facts for every populated category. "
-                        "Use null for unavailable contact fields and empty lists only for missing facts."
+                        "Use empty lists only for missing qualifications. " + scope
                     ),
                 },
                 {"role": "user", "content": source},

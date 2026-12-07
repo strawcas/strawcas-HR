@@ -8,7 +8,7 @@ from backend.config import NEMOTRON_FREE, Settings
 from backend.db import Base, engine_for
 from backend.decisions import judge_request
 from backend.errors import Problem
-from backend.extraction import Extraction, Qualifications, extract
+from backend.extraction import Extraction, Qualifications, extract, validate_sources
 from backend.openrouter import OpenRouter, RateLimited, retry_delay
 from backend.resume_text import extract_text
 from backend.resumes import Resume, validate_resume
@@ -160,6 +160,23 @@ def test_free_route_errors():
     router = OpenRouter(settings, lambda *_args, **_kwargs: response({}, 503))
     with pytest.raises(Problem, match="unavailable"):
         router.complete(NEMOTRON_FREE, [], synthetic=True, timeout=1, max_tokens=10)
+
+
+def test_unambiguous_contact_hints_use_only_literal_source_values():
+    empty = Extraction(
+        name=None, email=None, phone=None, skills=[], experience=[], education=[], certifications=[]
+    )
+    validate_sources(empty, "Full name: Casey Example\ncasey@example.com\nPhone: +1 202 555 0147")
+    assert (empty.name, empty.email, empty.phone) == (
+        "Casey Example",
+        "casey@example.com",
+        "+1 202 555 0147",
+    )
+    ambiguous = Extraction(
+        name=None, email=None, phone=None, skills=[], experience=[], education=[], certifications=[]
+    )
+    validate_sources(ambiguous, "2020-2024\nfirst@example.com\nsecond@example.com")
+    assert ambiguous.name is ambiguous.email is ambiguous.phone is None
 
 
 def test_decisions_contract():

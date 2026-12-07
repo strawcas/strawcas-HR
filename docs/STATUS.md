@@ -70,3 +70,26 @@ The live API walkthrough published a synthetic job and accepted one PDF and one 
 The recruiter recorded Hired and Rejected decisions, closed the job, and reopened both applicants into Screening. The original decisions and both corrections remained in history with the recruiter and timestamps. A repeated reopen returned HTTP 409. Closed and expired jobs denied public submissions and accepted manual registrations, and the dashboard showed the expected applicant totals and current decision counts.
 
 The seed data and two synthetic walkthrough jobs remain in the development project for review. Live verification used the two staff invitations and temporary API sessions for the same test accounts.
+
+## Screening build in progress
+
+The screening implementation includes optional résumé autofill, applicant opt-in for screening, a PostgreSQL-backed worker, assessment history, and Agent Activity. Apply the Alembic migrations through revision `0008` in the designated development environment. `npm run dev` starts the API, web app, and worker. The worker reclaims interrupted executions and removes expired extraction receipts. [The screening plan](PLAN_SCREENING.md) tracks verification and acceptance.
+
+Use `OPENROUTER_KEY` for the free extraction and screening routes. The application limits are 50 requests per minute, 900 requests in a rolling 24 hours, and 25 concurrent requests. Free-model admission also respects OpenRouter's lower per-minute cap and the account's reported daily allowance. Set `SCREENING_SYNTHETIC_ORGANIZATION_ID` only for a workspace containing synthetic applicants and documents. Real-applicant AI requires an applicant's opt-in and a verified model and provider route with the privacy settings documented in the plan. Manual applications and recruiter actions remain available while that route is disabled.
+
+```powershell
+npm run eval:screening
+npm run eval:screening -- --live
+```
+
+The first command verifies the synthetic fixture inventory. The second uses Nemotron Free and saves results locally. Use `--run-id` to start a separate run after changing the fixtures or model configuration. The Jev compatibility command uses `--live --judge --compatibility` and requires an explicit USD cap and a dedicated evaluation key. The full paid evaluation also requires a human-labeled holdout as described in [the fixture guide](../data/evals/README.md).
+
+The Phase 1 synthetic probe reported a 1,000-request daily allowance for the configured account. Nemotron Free on NVIDIA passed contact and qualifications extraction and the screening tool round trip. Reasoning was disabled on those verified requests to keep the response budget available for the required output. The developer approved a USD 0.10 Jev cap. Live compatibility requires a dedicated key with that spending limit, and full judge acceptance also requires the human holdout labels. The free probe used synthetic data.
+
+The complete `screening-v3` free run returned 24 structured extractions and 6 accepted assessments across 24 synthetic cases. Contact accuracy was 35/66 (53.0%), qualification F1 was 0.787, requirement macro-F1 was 0.400, and requirement citation accuracy was 12/16 (75.0%). Extraction and screening active-time p95 were 3.55 and 11.84 seconds. Reported screening inference cost was USD 0.00. The run missed the quality thresholds. A subsequent three-case run with stricter grounding produced three structured extractions and zero accepted assessments. Keep real-applicant AI disabled while evaluating these results against the approved thresholds and provider privacy requirements.
+
+The complete `screening-v5` run used extractive assessments. All 24 assessments passed the output schema and all 72 requirement classifications matched the fixtures. All 48 requirement citations resolved to their expected evidence. Contact extraction was 53/66 (80.3%) and the skill fact F1 was 0.873, both below target. Extraction p95 was 3.23 seconds and screening active-time p95 was 8.81 seconds. OpenRouter reported USD 0.00 for screening inference. This run used isolated quota storage because the designated application database did not expose the screening quota tables to the runner.
+
+The `screening-v6-extraction` follow-up produced 24 valid extractions and matched all 66 annotated contact fields. All missing contact fields stayed empty. Extraction p95 was 2.47 seconds. Skill fact F1 was 0.828 against the 0.90 target. All ten additional skill predictions cited documented one-year experience entries that the fixture labels as experience evidence. This was an extraction-only rerun. It resumed the remaining four cases after the free request window reset.
+
+The offline verification passed the Python and TypeScript suites, four Playwright tests, four disposable PostgreSQL tests, and the frontend build. PostgreSQL covered migration and concurrent screening admission. A live synthetic extraction produced both the execution and model observations in Langfuse, with zero matches for the synthetic applicant's name, email, and phone. The full live public and staff walkthrough and Jev validation remain open in the plan.

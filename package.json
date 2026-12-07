@@ -5,12 +5,13 @@
     "frontend"
   ],
   "scripts": {
-    "dev": "concurrently --kill-others -n API,Web \"uv run --all-packages --no-sync backend\" \"npm run dev -w frontend\"",
+    "dev": "concurrently --kill-others -n API,Web,Screening \"uv run --all-packages --no-sync backend\" \"npm run dev -w frontend\" \"uv run --all-packages --no-sync -m backend.screening_worker\"",
     "db:migrate": "uv run --all-packages --no-sync alembic upgrade head",
     "setup:dev": "uv run --all-packages --no-sync -m backend.maintenance setup",
     "seed": "uv run --all-packages --no-sync -m backend.maintenance seed",
     "cleanup:documents": "uv run --all-packages --no-sync -m backend.maintenance cleanup",
-    "check:python": "uv run --all-packages --no-sync ruff check backend && uv run --all-packages --no-sync ruff format --check backend && uv run --all-packages --no-sync pyright && uv run --all-packages --no-sync pytest -m \"not postgres\" --cov --cov-report=term-missing --cov-fail-under=80",
+    "eval:screening": "uv run --all-packages --no-sync -m backend.screening_eval",
+    "check:python": "uv run --all-packages --no-sync ruff check backend agent && uv run --all-packages --no-sync ruff format --check backend agent && uv run --all-packages --no-sync pyright && uv run --all-packages --no-sync pytest -m \"not postgres\" --cov --cov-report=term-missing --cov-fail-under=80",
     "check:ts": "npm run check -w frontend",
     "check:unit": "npm run check:python && npm run check:ts",
     "check": "npm run check:unit && playwright test",
