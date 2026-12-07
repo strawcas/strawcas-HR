@@ -1,0 +1,97 @@
+# Strawcas HR — Technology Stack
+
+## Frontend
+
+- React — User interface
+- TypeScript — Type-safe JavaScript
+- Vite — Development server and build tool
+- Tailwind CSS — Styling
+
+## Backend
+
+- Python — Backend and agent development
+- FastAPI — REST API framework
+- Pydantic — Data validation and structured outputs
+- uv — Python package and virtual environment management
+
+## Database
+
+- PostgreSQL — Primary relational database
+- Supabase — Managed PostgreSQL hosting
+- SQLAlchemy — Object-relational mapping
+- Psycopg 3 — PostgreSQL driver
+- Alembic — Database migrations
+
+Database access is handled by the backend through SQLAlchemy rather than the Supabase Data API. The frontend communicates with the backend through REST APIs.
+
+## File Storage
+
+- Supabase Storage — Résumé and applicant document storage
+
+Applicant documents are stored in private buckets. Document metadata and storage paths are stored in PostgreSQL. Access to documents must be authorized, with short-lived signed URLs used when necessary.
+
+## Agentic AI
+
+- LangChain — LLM and tool integrations
+- LangGraph — Agent orchestration and durable workflows
+- OpenRouter — LLM provider
+- MCP — Tool and context integrations
+- Langfuse — Observability, tracing and evaluations
+
+Use deterministic logic where reasoning and agentic capabilities are unnecessary.
+
+## Email Integration
+
+- Hostinger Business Email — Email hosting
+- SMTP (`smtplib`) — Outbound email delivery
+- IMAP (`imaplib`) — Incoming email retrieval
+- Python `email` — Email composition and parsing
+
+Recruitment emails are sent from `recruitment@strawcas.online`.
+
+SMTP and IMAP connections use SSL/TLS. Email credentials and server configurations are stored in environment variables.
+
+The recruitment alias currently shares a personal mailbox. Incoming email processing must restrict access to recruitment messages before fetching bodies or attachments. Before enabling inbound processing, agree with the developer on a mailbox or routing boundary and how to handle messages that cannot be reliably identified as recruitment mail.
+
+## AWS Infrastructure
+
+- AWS Lambda — Backend deployment
+- Amazon Bedrock AgentCore Runtime — Agent deployment
+- Amazon Bedrock AgentCore Gateway — MCP tool integrations
+- Amazon EventBridge Scheduler — Scheduled recruitment workflows
+- AWS Secrets Manager — Production secrets management
+- Amazon CloudWatch — Infrastructure monitoring and logging
+- AWS IAM — Access and permissions management
+- Boto3 — Python SDK for AWS services
+
+The preferred AWS region is `us-east-1`.
+
+## Testing
+
+- pytest — Backend testing
+- Vitest — Frontend testing
+- Playwright — End-to-end testing
+- Langfuse — Agent evaluations
+
+## Development Tools
+
+- VS Code — Development environment
+- Codex — Coding agent
+- Jupyter Notebook — Experiments and proofs of concept
+- Git — Version control
+- GitHub — Repository hosting
+- GitHub Actions — CI/CD
+
+## Dependency Management
+
+- Use uv for Python dependencies.
+- Use npm for frontend dependencies.
+- Maintain a shared Python virtual environment at the repository root.
+- Commit dependency lockfiles to version control.
+- Store local credentials and sensitive configuration in `.env`.
+
+## Technology Adoption
+
+Introduce technologies only when required by the current build. Do not install dependencies, provision infrastructure, or implement integrations for future builds prematurely.
+
+Additional technologies and significant changes to the technology stack require the developer's approval.
