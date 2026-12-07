@@ -6,6 +6,7 @@
 - TypeScript — Type-safe JavaScript
 - Vite — Development server and build tool
 - Tailwind CSS — Styling
+- Lucide — Icons
 
 ## Backend
 
@@ -68,10 +69,26 @@ The preferred AWS region is `us-east-1`.
 
 ## Testing
 
-- pytest — Backend testing
-- Vitest — Frontend testing
+- pytest — Backend unit and integration testing
+- Vitest — Frontend unit and component testing
 - Playwright — End-to-end testing
 - Langfuse — Agent evaluations
+- SQLite — Isolated offline test database
+- Docker — Disposable PostgreSQL integration test environment
+
+Use SQLite for regular automated tests and an isolated local PostgreSQL instance for PostgreSQL-specific verification.
+
+Automated tests use stub models and stand-ins for external services. Live integration verification and real-model evaluations are performed separately as described in `docs/PROCESS.md`.
+
+## Code Quality
+
+- Ruff — Python linting and formatting
+- Pyright — Python static type checking
+- ESLint — JavaScript and TypeScript linting
+- Prettier — Frontend formatting
+- TypeScript Compiler (`tsc`) — TypeScript type checking
+
+Code quality checks, test coverage requirements and pre-commit checks follow `docs/PROCESS.md`.
 
 ## Development Tools
 
