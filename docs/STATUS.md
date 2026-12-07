@@ -61,4 +61,4 @@ The approved `pilot-resumes` bucket was created as private. The backend Storage 
 
 The local Vite proxy passed the health check with the hosted development configuration. The app advertised the browser publishable key, and `GET /api/me` returned HTTP 401 without a session.
 
-The last observed Auth configuration still allowed public signup. Invitation delivery, acceptance, and the application workflow are pending confirmation of the signup and redirect settings.
+Supabase reported public signup disabled, and the developer confirmed the localhost invitation redirect was added. Supabase accepted the first-admin invitation request for `TEST_ADMIN_EMAIL`. A second setup call reused the existing membership and sent no additional invitation. The admin's manual acceptance, the recruiter invitation, and the application workflow remain pending.
