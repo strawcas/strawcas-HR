@@ -28,6 +28,7 @@ from backend.dependencies import Db, Staff
 from backend.documents import current_document, object_key
 from backend.errors import Problem, missing
 from backend.forms import bounded_form, resume_field, safe_validation
+from backend.intake_ai import intake_ai
 from backend.job_models import Job, Stage
 from backend.jobs import get_job, public_job
 from backend.resumes import MIME
@@ -137,9 +138,12 @@ async def submit(
         except ValidationError as error:
             raise safe_validation(error) from None
         resume = await resume_field(form, True)
+        ai = intake_ai(form, request, staff=False)
     finally:
         await form.close()
-    await run_in_threadpool(register, db, storage, job, intake(contact, Source.PUBLIC), resume)
+    await run_in_threadpool(
+        register, db, storage, job, intake(contact, Source.PUBLIC), resume, ai=ai
+    )
     return {"message": CONFIRMATION}
 
 
@@ -155,10 +159,11 @@ async def manual(job_id: str, request: Request, db: Db, actor: Staff, storage: S
         if contact.source == Source.PUBLIC:
             raise Problem(422, "Choose a manual application source.")
         resume = await resume_field(form, False)
+        ai = intake_ai(form, request, staff=True)
     finally:
         await form.close()
     return await run_in_threadpool(
-        register, db, storage, job, intake(contact, contact.source), resume, actor
+        register, db, storage, job, intake(contact, contact.source), resume, actor, ai
     )
 
 

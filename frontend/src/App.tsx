@@ -9,6 +9,7 @@ import {
   useLocation,
 } from 'react-router-dom'
 import {
+  Activity,
   BriefcaseBusiness,
   LayoutDashboard,
   LogOut,
@@ -25,11 +26,13 @@ import SettingsPage from './SettingsPage'
 import { JobEditor, JobPage, JobsPage, PublicJob } from './JobsPages'
 import { ApplicantPage, ApplicantsPage } from './ApplicantsPages'
 import DashboardPage from './DashboardPage'
+import { AgentActivity } from './ScreeningPages'
 
 const navigation = [
   ['Dashboard', '/dashboard', LayoutDashboard],
   ['Jobs', '/jobs', BriefcaseBusiness],
   ['Applicants', '/applicants', UsersRound],
+  ['Agent Activity', '/agent-activity', Activity],
   ['Settings', '/settings', Settings],
 ] as const
 
@@ -114,6 +117,10 @@ function Workspace() {
             element={<Navigate to="/dashboard" replace />}
           />
           <Route path="/dashboard" element={<DashboardPage token={token} />} />
+          <Route
+            path="/agent-activity"
+            element={<AgentActivity token={token} />}
+          />
           <Route path="/jobs" element={<JobsPage token={token} />} />
           <Route path="/jobs/new" element={<JobEditor token={token} />} />
           <Route path="/jobs/:jobId" element={<JobPage token={token} />} />

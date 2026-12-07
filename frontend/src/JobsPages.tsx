@@ -9,7 +9,7 @@ import {
 } from 'lucide-react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { mutate } from './api'
-import { ContactFields, ResumeField } from './ApplicantsPages'
+import { IntakeFields } from './ApplicationFields'
 import Pipeline from './Pipeline'
 import type { Job, JobDetail, JobFields } from './types'
 import { Brand, DateText, Form, Heading, State } from './ui'
@@ -333,8 +333,12 @@ export function PublicJob() {
                       setConfirmation(body.message)
                     }}
                   >
-                    <ContactFields />
-                    <ResumeField required />
+                    <IntakeFields
+                      required
+                      extractionPath={() =>
+                        `/public/jobs/${publicId}/resume-extraction`
+                      }
+                    />
                     <p className="muted privacy">
                       The recruiting organization uses the information and
                       résumé you submit to process your application. Authorized

@@ -4,7 +4,7 @@ from screening_agent.assessment import Assessment
 from backend.ai_telemetry import Measurement
 from backend.config import Settings
 from backend.errors import Problem
-from backend.extraction import Extraction, Qualifications, extract
+from backend.extraction import Extraction, Qualifications, digits, extract
 from backend.openrouter import OpenRouter
 
 GET_JOB = {
@@ -96,7 +96,7 @@ def main() -> None:
             if isinstance(result, Extraction) and (
                 result.name != "Casey Example"
                 or result.email != "casey@example.com"
-                or result.phone != "+1 202 555 0147"
+                or digits(result.phone or "") != "12025550147"
             ):
                 raise ValueError
             model_call = measurements[-1]

@@ -1,23 +1,27 @@
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-class Finding(StrictModel):
-    text: str
+class Cited(StrictModel):
     evidence_ids: list[str]
 
 
-class RequirementFinding(Finding):
+class Finding(Cited):
+    evidence_ids: list[str] = Field(min_length=1)
+
+
+class RequirementFinding(Cited):
     requirement_id: str
     outcome: Literal["supported", "documented_gap", "insufficient_evidence"]
 
 
-class Question(Finding):
+class Question(Cited):
+    text: str
     requirement_id: str
 
 

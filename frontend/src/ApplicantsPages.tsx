@@ -2,85 +2,18 @@ import { useState } from 'react'
 import { Download, Plus } from 'lucide-react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { errorText, mutate, request } from './api'
+import { ContactFields, IntakeFields, ResumeField } from './ApplicationFields'
 import {
   manualSources,
   sources,
   type Applicant,
   type ApplicationDetail,
-  type Contact,
   type Job,
   type Stage,
 } from './types'
 import { DateText, Form, Heading, History, State } from './ui'
+import { ApplicantScreening } from './ScreeningPages'
 import { useResource } from './useResource'
-
-export function ContactFields({ contact }: { contact?: Contact }) {
-  return (
-    <>
-      <label>
-        Full name
-        <input
-          required
-          name="name"
-          autoComplete="name"
-          defaultValue={contact?.name}
-          maxLength={160}
-        />
-      </label>
-      <label>
-        Email address
-        <input
-          required
-          name="email"
-          type="email"
-          autoComplete="email"
-          defaultValue={contact?.email}
-          maxLength={254}
-        />
-      </label>
-      <label>
-        Phone number
-        <input
-          required
-          name="phone"
-          type="tel"
-          autoComplete="tel"
-          defaultValue={contact?.phone}
-          minLength={3}
-          maxLength={50}
-        />
-      </label>
-      <label>
-        Cover letter or additional information{' '}
-        <span className="muted">(optional)</span>
-        <textarea
-          name="additional_info"
-          rows={3}
-          defaultValue={contact?.additional_info}
-          maxLength={8000}
-        />
-      </label>
-    </>
-  )
-}
-
-export function ResumeField({ required }: { required?: boolean }) {
-  return (
-    <label>
-      Résumé{!required && <span className="muted"> (optional)</span>}
-      <input
-        name="resume"
-        type="file"
-        accept=".pdf,.docx"
-        required={required}
-        aria-describedby="resume-format"
-      />
-      <small id="resume-format" className="muted">
-        PDF or DOCX, up to 10 MB.
-      </small>
-    </label>
-  )
-}
 
 export function ApplicantTable({ rows }: { rows: Applicant[] }) {
   if (!rows.length) return <State empty="No applications match this view." />
@@ -212,8 +145,15 @@ export function ApplicantsPage({ token }: { token: string }) {
                   ))}
                 </select>
               </label>
-              <ContactFields />
-              <ResumeField />
+              <IntakeFields
+                token={token}
+                extractionPath={(data) => {
+                  const selected = data.get('job')
+                  return selected
+                    ? `/jobs/${selected}/resume-extraction`
+                    : undefined
+                }}
+              />
               <button className="button primary">Save applicant</button>
             </Form>
           )}
@@ -450,6 +390,11 @@ export function ApplicantPage({ token }: { token: string }) {
           <History events={app.history} />
         </section>
       </div>
+      <ApplicantScreening
+        id={app.id}
+        token={token}
+        hasResume={app.has_resume}
+      />
     </>
   )
 }

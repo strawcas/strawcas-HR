@@ -168,6 +168,16 @@ function standard(url: string, init?: RequestInit): Promise<Response> {
     case '/api/applications/a1':
       value = applicant
       break
+    case '/api/applications/a1/screening':
+      value = {
+        ai_screening: null,
+        pending: false,
+        qualifications: null,
+        current_id: null,
+        outdated: false,
+        runs: [],
+      }
+      break
     case '/api/applications/a1/resume':
       return Promise.resolve(
         new Response('pdf', { headers: { 'Content-Type': 'application/pdf' } }),

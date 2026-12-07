@@ -8,8 +8,10 @@ from backend.api import create_app
 from backend.application_models import Application, Document
 from backend.audit import Audit
 from backend.config import Settings
-from backend.db import engine_for
+from backend.db import engine_for, utcnow
+from backend.intake_ai import NOTICE
 from backend.offline import OfflineAuth, OfflineStorage, demo_staff
+from backend.screening_worker import claim_one
 from fastapi.testclient import TestClient
 from pilot_helpers import CONTACT, A, R, make_job, pdf, register
 from sqlalchemy import func, select, text
@@ -23,7 +25,7 @@ def pg_app(postgres_url):
     command.upgrade(config, "head")
     engine = engine_for(postgres_url)
     with engine.connect() as connection:
-        assert connection.scalar(text("select version_num from alembic_version")) == "0005"
+        assert connection.scalar(text("select version_num from alembic_version")) == "0008"
     command.downgrade(config, "base")
     command.upgrade(config, "0003")
     with Session(engine) as db:
@@ -54,6 +56,35 @@ def together(*actions):
     with ThreadPoolExecutor(max_workers=len(actions)) as pool:
         futures = [pool.submit(run, action) for action in actions]
         return [future.result(timeout=20) for future in futures]
+
+
+@pytest.mark.postgres
+def test_screening_admission_and_lease_claim(pg_app):
+    with TestClient(pg_app) as client:
+        job = make_job(client)
+        saved = client.post(
+            f"/api/jobs/{job['id']}/applications",
+            headers=R,
+            data={**CONTACT, "source": "Referral", "ai_notice": NOTICE, "ai_screening": "yes"},
+            files={"resume": ("synthetic.pdf", pdf())},
+        )
+        assert saved.status_code == 201
+        path = f"/api/applications/{saved.json()['id']}/screening"
+
+        def admit(key):
+            return client.post(path, headers=R, json={"request_key": key}).status_code
+
+        assert sorted(together(lambda: admit("admit-one"), lambda: admit("admit-two"))) == [
+            202,
+            409,
+        ]
+
+        def claim():
+            with pg_app.state.session_factory.begin() as db:
+                row = claim_one(db, utcnow())
+                return row.id if row else None
+
+        assert sum(value is not None for value in together(claim, claim)) == 1
 
 
 @pytest.mark.postgres

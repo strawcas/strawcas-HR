@@ -10,6 +10,7 @@ from backend.audit import record
 from backend.db import utcnow
 from backend.documents import cleanup_document, current_document, publish_document, upload_pending
 from backend.errors import Problem, conflict, missing
+from backend.intake_ai import IntakeAI, consume_receipt
 from backend.job_models import Job, Publication, Stage, StageKind
 from backend.jobs import get_job, is_open
 from backend.resumes import Resume
@@ -17,6 +18,7 @@ from backend.staff_models import Membership
 from backend.storage import Storage
 
 DUPLICATE = "An application with this email already exists for the job."
+MANUAL_INTAKE = IntakeAI()
 
 
 @dataclass(frozen=True)
@@ -114,6 +116,7 @@ def register(
     intake: Intake,
     resume: Resume | None,
     actor: Membership | None = None,
+    ai: IntakeAI = MANUAL_INTAKE,
 ) -> Application | None:
     eligible(job, actor)
     org, job_id = job.organization_id, job.id
@@ -139,11 +142,15 @@ def register(
             phone=intake.phone,
             additional_info=intake.additional_info,
             source=intake.source,
+            ai_screening=ai.choice,
+            ai_notice=ai.notice,
+            screening_pending=ai.choice is True and doc is not None,
         )
         db.add(row)
         db.flush()
-        if doc:
+        if doc is not None and resume is not None:
             publish_document(doc, row.id)
+            consume_receipt(db, job_id, doc.id, resume, ai)
         record(
             db,
             org,

@@ -401,3 +401,50 @@ test('workspace and public status fit a narrow viewport and keep keyboard focus 
   await page.keyboard.press('Enter')
   await expect(page.getByRole('main')).toBeFocused()
 })
+
+test('public autofill preserves edits and allows manual submission', async ({
+  page,
+  request,
+}) => {
+  const created = await request.post('/api/jobs', {
+    headers: headers('recruiter@example.com'),
+    data: { ...jobFields, title: 'Autofill verification opening' },
+  })
+  expect(created.status()).toBe(201)
+  const job = await created.json()
+  expect(
+    (await request.post(`/api/jobs/${job.id}/publication/publish`, {
+      headers: headers('recruiter@example.com'),
+    })).status(),
+  ).toBe(200)
+  await page.route(`**/api/public/jobs/${job.public_id}/resume-extraction`, async (route) => {
+    expect(route.request().postData()).toContain('ai_autofill')
+    await route.fulfill({
+      json: {
+        name: 'Extracted Name',
+        email: 'autofill@example.com',
+        phone: '5550101',
+        receipt: 'offline-test-receipt',
+      },
+    })
+  })
+  await page.goto(`/apply/${job.public_id}`)
+  await expect(page.getByText(/Autofill and AI screening are optional/)).toBeVisible()
+  await page.getByLabel('Full name').fill('Corrected Autofill Applicant')
+  await page.getByLabel('Résumé').setInputFiles('data/pilot/sample.pdf')
+  await page.getByRole('button', { name: 'Use AI autofill' }).click()
+  await expect(page.getByLabel('Email address')).toHaveValue('autofill@example.com')
+  await expect(page.getByLabel('Full name')).toHaveValue('Corrected Autofill Applicant')
+  await expect(page.getByRole('checkbox', { name: /Allow AI to assess/ })).not.toBeChecked()
+  await page.getByRole('button', { name: 'Submit application' }).click()
+  await expect(page.getByText(/Your application has been received/)).toBeVisible()
+  const applicants = await request.get('/api/applications?search=Corrected%20Autofill', {
+    headers: headers('recruiter@example.com'),
+  })
+  const [saved] = await applicants.json()
+  await signIn(page, 'recruiter@example.com')
+  await page.goto(`/applicants/${saved.id}`)
+  await expect(page.getByText(/The applicant declined AI screening/)).toBeVisible()
+  await page.getByRole('link', { name: 'Agent Activity' }).click()
+  await expect(page.getByRole('heading', { name: 'Agent Activity' })).toBeVisible()
+})

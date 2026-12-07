@@ -1,7 +1,7 @@
 from datetime import datetime
 from enum import StrEnum
 
-from sqlalchemy import ForeignKey, ForeignKeyConstraint, String, Text, UniqueConstraint
+from sqlalchemy import ForeignKey, ForeignKeyConstraint, String, Text, UniqueConstraint, false
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.audit import new_id
@@ -33,6 +33,9 @@ class Application(Base):
     phone: Mapped[str] = mapped_column(String(50))
     additional_info: Mapped[str] = mapped_column(Text, default="")
     source: Mapped[str] = mapped_column(String(32))
+    ai_screening: Mapped[bool | None]
+    ai_notice: Mapped[str | None] = mapped_column(String(32))
+    screening_pending: Mapped[bool] = mapped_column(default=False, server_default=false())
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
     seed_key: Mapped[str | None] = mapped_column(String(130), unique=True)
 

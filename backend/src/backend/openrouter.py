@@ -146,6 +146,7 @@ class OpenRouter:
             "messages": messages,
             "provider": routing,
             "max_tokens": max_tokens,
+            "temperature": 0,
             "reasoning": {"enabled": False},
         }
         if schema:
