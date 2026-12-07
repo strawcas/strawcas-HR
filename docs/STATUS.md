@@ -51,7 +51,7 @@ Run `npm run cleanup:documents` against the designated development project to re
 - `npm run check:postgres` uses Docker and the `postgres:17` image. The runner provisions and removes a disposable local database. It verifies migrations and PostgreSQL transaction behavior.
 - `npm run build` builds the frontend. The pre-commit hook runs `npm run check:unit`, including the two 80% coverage gates.
 
-The offline run passed 13 pytest tests, 10 Vitest tests, and 3 Playwright tests. The 3 PostgreSQL tests passed, and the migration command reached Alembic revision `0005` on an empty disposable database. Backend coverage reached 91.3%. Frontend line coverage reached 95.8%. The development smoke check used an isolated SQLite override and confirmed that the Vite health proxy responded and both processes stopped.
+The final offline run passed 13 pytest tests, 10 Vitest tests, and 3 Playwright tests. The 3 PostgreSQL integration tests passed, and the migration command reached Alembic revision `0005` on an empty disposable database. Backend coverage reached 91.3%. Frontend line coverage reached 95.8%. The development smoke check used an isolated SQLite override and confirmed that the Vite health proxy responded and both processes stopped.
 
 ### Supabase live verification
 
@@ -61,4 +61,12 @@ The approved `pilot-resumes` bucket was created as private. The backend Storage 
 
 The local Vite proxy passed the health check with the hosted development configuration. The app advertised the browser publishable key, and `GET /api/me` returned HTTP 401 without a session.
 
-Supabase reported public signup disabled, and the developer confirmed the localhost invitation redirect was added. Supabase accepted the first-admin invitation request for `TEST_ADMIN_EMAIL`. A second setup call reused the existing membership and sent no additional invitation. The admin's manual acceptance, the recruiter invitation, and the application workflow remain pending.
+Supabase reported public signup disabled, and the developer confirmed the localhost invitation redirect was added. Both designated test staff members accepted their emailed invitations manually and reached the workspace. A second setup call preserved the original admin invitation. A temporary recruiter session gained admin access after promotion and lost it after the original recruiter role was restored.
+
+Two `npm run seed` runs preserved the same two jobs, six applications, twelve stages, six notes, and twenty-two related audit events.
+
+The live API walkthrough published a synthetic job and accepted one PDF and one DOCX application. The recruiter downloaded the unchanged PDF and added a note. An anonymous caller received HTTP 401 at the application download endpoint, and Supabase denied direct anonymous access to the stored object. Revoked and cross-organization download restrictions were verified in the isolated suite.
+
+The recruiter recorded Hired and Rejected decisions, closed the job, and reopened both applicants into Screening. The original decisions and both corrections remained in history with the recruiter and timestamps. A repeated reopen returned HTTP 409. Closed and expired jobs denied public submissions and accepted manual registrations, and the dashboard showed the expected applicant totals and current decision counts.
+
+The seed data and two synthetic walkthrough jobs remain in the development project for review. Live verification used the two staff invitations and temporary API sessions for the same test accounts.
