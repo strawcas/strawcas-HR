@@ -1,0 +1,529 @@
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import App from './App'
+import { ApplicantPage, ApplicantsPage } from './ApplicantsPages'
+import DashboardPage from './DashboardPage'
+import { JobEditor, JobPage, JobsPage, PublicJob } from './JobsPages'
+import SettingsPage from './SettingsPage'
+import { AcceptInvite } from './AuthPages'
+import { get, mutate } from './api'
+import { Form, History, State } from './ui'
+import type {
+  Activity,
+  ApplicationDetail,
+  DashboardData,
+  JobDetail,
+  Me,
+} from './types'
+import type { Session, SupabaseClient } from '@supabase/supabase-js'
+
+const auth = vi.hoisted(() => {
+  const active = { access_token: 'test' }
+  let listener:
+    ((type: string, session: typeof active | null) => void) | undefined
+  return {
+    active,
+    initial: null as typeof active | null,
+    onAuthStateChange: vi.fn((callback: typeof listener) => {
+      listener = callback
+      queueMicrotask(() => listener?.('INITIAL_SESSION', auth.initial))
+      return { data: { subscription: { unsubscribe: vi.fn() } } }
+    }),
+    signInWithPassword: vi.fn(async () => {
+      listener?.('SIGNED_IN', active)
+      return { error: null }
+    }),
+    signOut: vi.fn(async () => {
+      listener?.('SIGNED_OUT', null)
+    }),
+    updateUser: vi.fn(async () => ({ error: null })),
+  }
+})
+vi.mock('@supabase/supabase-js', () => ({ createClient: () => ({ auth }) }))
+
+const time = '2026-12-07T02:00:00Z'
+const job: JobDetail = {
+  id: 'j1',
+  public_id: 'public1',
+  status: 'published',
+  title: 'Coordinator',
+  department: 'People',
+  location: 'Manila',
+  employment_type: 'Full time',
+  description: 'Support hiring',
+  responsibilities: 'Review applications',
+  qualifications: 'Good judgment',
+  deadline: time,
+  stages: [
+    { id: 'applied', label: 'Applied', kind: 'applied' },
+    { id: 'screen', label: 'Screening', kind: 'intermediate' },
+    { id: 'interview', label: 'Interview', kind: 'intermediate' },
+    { id: 'hired', label: 'Hired', kind: 'hired' },
+    { id: 'rejected', label: 'Rejected', kind: 'rejected' },
+  ],
+}
+const event: Activity = {
+  id: 'event1',
+  action: 'application.reopened',
+  actor: 'staff@example.com',
+  created_at: time,
+  entity_type: 'application',
+  entity_id: 'a1',
+  details: { previous_stage: 'Hired', stage: 'Applied' },
+}
+const applicant: ApplicationDetail = {
+  id: 'a1',
+  job_id: 'j1',
+  job_title: job.title,
+  name: 'Sample Candidate',
+  email: 'sample@example.com',
+  phone: '5550100',
+  additional_info: 'Sample experience',
+  source: 'Referral',
+  stage_id: 'hired',
+  stage_label: 'Hired',
+  stage_revision: 1,
+  created_at: time,
+  has_resume: true,
+  history: [event],
+  notes: [{ id: 'n1', text: 'Reviewed application', created_at: time }],
+}
+const me: Me = {
+  member: {
+    id: 'staff',
+    email: 'staff@example.com',
+    state: 'active',
+    role: 'admin',
+  },
+  organization: { id: 'org', name: 'Studio People' },
+}
+const dashboard: DashboardData = {
+  total_applicants: 1,
+  active_jobs: 1,
+  new_applications: 1,
+  hired: 1,
+  rejected: 0,
+  since: time,
+  until: time,
+  recent: [applicant],
+  jobs: [job],
+  activity: [event],
+  stages: [
+    {
+      label: 'Screening',
+      count: 0,
+      stage_id: null,
+      stage_kind: 'intermediate',
+      job_id: null,
+    },
+    {
+      label: 'Portfolio · Coordinator',
+      count: 1,
+      stage_id: 'portfolio',
+      stage_kind: null,
+      job_id: 'j1',
+    },
+  ],
+}
+
+const send = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>()
+
+function response(data: unknown, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
+
+function standard(url: string, init?: RequestInit): Promise<Response> {
+  const path = url.split('?')[0]
+  let value: unknown
+  switch (path) {
+    case '/api/auth/config':
+      value = { url: 'https://example.com', key: 'sb_publishable_test' }
+      break
+    case '/api/me':
+      value = me
+      break
+    case '/api/jobs':
+      value = init?.method === 'POST' ? job : [job]
+      break
+    case '/api/jobs/j1':
+      value = job
+      break
+    case '/api/jobs/j1/stages':
+      value = job.stages
+      break
+    case '/api/applications':
+      value = [applicant]
+      break
+    case '/api/applications/a1':
+      value = applicant
+      break
+    case '/api/applications/a1/resume':
+      return Promise.resolve(
+        new Response('pdf', { headers: { 'Content-Type': 'application/pdf' } }),
+      )
+    case '/api/jobs/j1/applications':
+      value = applicant
+      break
+    case '/api/public/jobs/public1':
+      value = job
+      break
+    case '/api/public/jobs/public1/applications':
+      value = { message: 'Received.' }
+      break
+    case '/api/settings/staff':
+      value = [me.member, { ...me.member, id: 'second', state: 'revoked' }]
+      break
+    case '/api/settings/activity':
+      value = [event]
+      break
+    case '/api/dashboard':
+      value = dashboard
+      break
+    default:
+      value = {}
+  }
+  return Promise.resolve(response(value))
+}
+
+function click(name: string | RegExp) {
+  fireEvent.click(screen.getByRole('button', { name }))
+}
+
+beforeEach(() => {
+  auth.initial = null
+  window.history.replaceState({}, '', '/')
+  send.mockReset().mockImplementation(standard)
+  vi.stubGlobal('fetch', send)
+})
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+test('signs in, reaches the workspace, and signs out', async () => {
+  render(<App />)
+  await screen.findByRole('heading', { name: 'Sign in' })
+  fireEvent.change(screen.getByLabelText('Work email'), {
+    target: { value: 'staff@example.com' },
+  })
+  fireEvent.change(screen.getByLabelText('Password'), {
+    target: { value: 'password' },
+  })
+  click('Sign in')
+  await screen.findByRole('heading', { name: 'Recruitment overview' })
+  expect(
+    await screen.findByRole('link', { name: /Total applicants/ }),
+  ).toBeTruthy()
+  expect(
+    screen.getByRole('link', { name: /Active jobs/ }).getAttribute('href'),
+  ).toBe('/jobs?active=1')
+  expect(screen.getByText(/Hired → Applied/)).toBeTruthy()
+  click('Sign out')
+  await screen.findByRole('heading', { name: 'Sign in' })
+})
+
+test('shows unauthorized workspace and public errors', async () => {
+  auth.initial = auth.active
+  send.mockImplementation((url, init) =>
+    url === '/api/me'
+      ? Promise.resolve(response({ detail: 'Access revoked.' }, 403))
+      : standard(url, init),
+  )
+  render(<App />)
+  expect((await screen.findByRole('alert')).textContent).toBe('Access revoked.')
+  cleanup()
+  window.history.replaceState({}, '', '/apply/missing')
+  send.mockResolvedValue(response({ detail: 'Missing.' }, 404))
+  render(<App />)
+  expect((await screen.findByRole('alert')).textContent).toContain(
+    'no longer accepting',
+  )
+})
+
+test('renders an unconfigured sign-in and accepts an invitation with a verified session', async () => {
+  send.mockResolvedValueOnce(response({ url: '', key: '' }))
+  render(<App />)
+  expect((await screen.findByRole('alert')).textContent).toContain(
+    'unavailable',
+  )
+  cleanup()
+  const client = { auth } as unknown as SupabaseClient
+  const session = auth.active as Session
+  const view = render(
+    <MemoryRouter>
+      <AcceptInvite client={client} session={null} />
+    </MemoryRouter>,
+  )
+  await screen.findByRole('alert')
+  view.rerender(
+    <MemoryRouter>
+      <AcceptInvite client={client} session={session} />
+    </MemoryRouter>,
+  )
+  fireEvent.change(screen.getByLabelText('Create a password'), {
+    target: { value: 'synthetic123' },
+  })
+  click('Accept invitation')
+  await waitFor(() =>
+    expect(auth.updateUser).toHaveBeenCalledWith({ password: 'synthetic123' }),
+  )
+})
+
+test('public application form reports failed and successful submissions', async () => {
+  render(
+    <MemoryRouter initialEntries={['/apply/public1']}>
+      <Routes>
+        <Route path="/apply/:publicId" element={<PublicJob />} />
+      </Routes>
+    </MemoryRouter>,
+  )
+  await screen.findByRole('heading', { name: 'Coordinator' })
+  const form = screen
+    .getByRole('button', { name: 'Submit application' })
+    .closest('form')!
+  send.mockResolvedValueOnce(response({ detail: 'Invalid résumé.' }, 422))
+  fireEvent.submit(form)
+  expect((await screen.findByRole('alert')).textContent).toContain(
+    'Invalid résumé',
+  )
+  fireEvent.submit(form)
+  await screen.findByText('Received.')
+})
+
+test('configures stages, reopens a candidate, edits a job and shares a public link', async () => {
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: { writeText: vi.fn().mockResolvedValue(undefined) },
+  })
+  render(
+    <MemoryRouter initialEntries={['/jobs/j1']}>
+      <Routes>
+        <Route path="/jobs/:jobId" element={<JobPage token="test" />} />
+      </Routes>
+    </MemoryRouter>,
+  )
+  await screen.findByRole('heading', { name: job.title })
+  click('Copy public link')
+  await screen.findByText('Public link copied.')
+  click('Edit job')
+  fireEvent.change(screen.getByLabelText('Location'), {
+    target: { value: 'Hybrid' },
+  })
+  click('Save job')
+  await waitFor(() =>
+    expect(send).toHaveBeenCalledWith(
+      '/api/jobs/j1',
+      expect.objectContaining({ method: 'PUT' }),
+    ),
+  )
+  click('Configure stages')
+  fireEvent.change(screen.getByLabelText('New stage name'), {
+    target: { value: 'Portfolio' },
+  })
+  click('Add stage')
+  await screen.findByText('Stage added.')
+  click('Move Screening later')
+  await screen.findByText('Pipeline order updated.')
+  click('Archive Interview')
+  await waitFor(() =>
+    expect(send).toHaveBeenCalledWith(
+      '/api/jobs/j1/stages/interview',
+      expect.objectContaining({ method: 'DELETE' }),
+    ),
+  )
+  fireEvent.change(
+    await screen.findByLabelText('Destination stage for Sample Candidate'),
+    { target: { value: 'applied' } },
+  )
+  click('Reopen Sample Candidate')
+  await screen.findByText('Sample Candidate reopened.')
+  click('Close job')
+  await waitFor(() =>
+    expect(send).toHaveBeenCalledWith(
+      '/api/jobs/j1/publication/close',
+      expect.objectContaining({ method: 'POST' }),
+    ),
+  )
+})
+
+test('lists and creates jobs', async () => {
+  render(
+    <MemoryRouter initialEntries={['/jobs?active=1']}>
+      <JobsPage token="test" />
+    </MemoryRouter>,
+  )
+  await screen.findByRole('heading', { name: 'Active jobs' })
+  await screen.findByRole('heading', { name: job.title })
+  cleanup()
+  render(
+    <MemoryRouter>
+      <JobEditor token="test" />
+    </MemoryRouter>,
+  )
+  fireEvent.submit(
+    screen.getByRole('button', { name: 'Create draft' }).closest('form')!,
+  )
+  await waitFor(() =>
+    expect(send).toHaveBeenCalledWith(
+      '/api/jobs',
+      expect.objectContaining({ method: 'POST' }),
+    ),
+  )
+})
+
+test('filters applicants and registers against a preselected job', async () => {
+  render(
+    <MemoryRouter initialEntries={['/applicants?job_id=j1&register=1']}>
+      <ApplicantsPage token="test" />
+    </MemoryRouter>,
+  )
+  await screen.findByRole('heading', { name: 'Register applicant' })
+  await screen.findByRole('link', { name: 'Sample Candidate' })
+  const button = await screen.findByRole('button', { name: 'Save applicant' })
+  const registration = within(button.closest('form')!)
+  expect((registration.getByLabelText('Job') as HTMLSelectElement).value).toBe(
+    'j1',
+  )
+  fireEvent.change(screen.getByLabelText('Search'), {
+    target: { value: 'candidate' },
+  })
+  click('Apply filters')
+  await waitFor(() =>
+    expect(
+      send.mock.calls.some(([url]) => url.includes('search=candidate')),
+    ).toBe(true),
+  )
+  fireEvent.submit(button.closest('form')!)
+  await waitFor(() =>
+    expect(send).toHaveBeenCalledWith(
+      '/api/jobs/j1/applications',
+      expect.objectContaining({ method: 'POST' }),
+    ),
+  )
+})
+
+test('updates applicant details and adds a note or résumé', async () => {
+  render(
+    <MemoryRouter initialEntries={['/applicants/a1']}>
+      <Routes>
+        <Route
+          path="/applicants/:applicationId"
+          element={<ApplicantPage token="test" />}
+        />
+      </Routes>
+    </MemoryRouter>,
+  )
+  await screen.findByRole('heading', { name: 'Sample Candidate' })
+  click('Edit details')
+  fireEvent.change(screen.getByLabelText('Full name'), {
+    target: { value: 'New Name' },
+  })
+  click('Save details')
+  await waitFor(() =>
+    expect(send).toHaveBeenCalledWith(
+      '/api/applications/a1',
+      expect.objectContaining({ method: 'PUT' }),
+    ),
+  )
+  fireEvent.change(screen.getByLabelText('Internal note'), {
+    target: { value: 'Second note' },
+  })
+  click('Add note')
+  await waitFor(() =>
+    expect(send).toHaveBeenCalledWith(
+      '/api/applications/a1/notes',
+      expect.objectContaining({ method: 'POST' }),
+    ),
+  )
+  fireEvent.submit(
+    screen.getByRole('button', { name: 'Replace résumé' }).closest('form')!,
+  )
+  await screen.findByText('Résumé saved.')
+  send.mockResolvedValueOnce(response({ detail: 'Unavailable.' }, 503))
+  click('Download résumé')
+  await screen.findByRole('alert')
+})
+
+test('manages organization and staff and shows recruiter settings', async () => {
+  const refresh = vi.fn()
+  render(
+    <MemoryRouter>
+      <SettingsPage me={me} token="test" refresh={refresh} />
+    </MemoryRouter>,
+  )
+  await screen.findByRole('heading', { name: 'Invite staff' })
+  fireEvent.change(screen.getByLabelText('Email address'), {
+    target: { value: 'new@example.com' },
+  })
+  click('Send invitation')
+  await screen.findByText('Invitation recorded.')
+  click('Save organization')
+  await screen.findByText('Organization saved.')
+  click('Save role')
+  await screen.findByText('Role saved.')
+  click(/Revoke access for/)
+  await waitFor(() => expect(refresh).toHaveBeenCalledTimes(4))
+  cleanup()
+  const recruiter: Me = { ...me, member: { ...me.member, role: 'recruiter' } }
+  render(
+    <MemoryRouter>
+      <SettingsPage me={recruiter} token="test" refresh={refresh} />
+    </MemoryRouter>,
+  )
+  expect(screen.getByText('Recruiter')).toBeTruthy()
+  expect(screen.queryByText('Invite staff')).toBeNull()
+})
+
+test('shows an empty dashboard and handles JSON, authorization, and loading states', async () => {
+  send.mockResolvedValueOnce(
+    response({ ...dashboard, stages: [], jobs: [], recent: [], activity: [] }),
+  )
+  render(
+    <MemoryRouter>
+      <DashboardPage token="test" />
+    </MemoryRouter>,
+  )
+  await screen.findByText('No activity yet.')
+  expect(
+    screen.getByText('No jobs are accepting public applications.'),
+  ).toBeTruthy()
+  const onChanged = vi.fn()
+  window.addEventListener('workspace-access-changed', onChanged)
+  send.mockResolvedValueOnce(response('unexpected', 403))
+  await expect(get('/restricted', 'test')).rejects.toThrow(
+    'Something went wrong.',
+  )
+  expect(onChanged).toHaveBeenCalled()
+  window.removeEventListener('workspace-access-changed', onChanged)
+  await mutate('/health', 'POST')
+  cleanup()
+  render(
+    <MemoryRouter>
+      <State loading />
+      <State empty="Empty" />
+      <History events={[]} />
+      <Form
+        action={async () => {
+          throw new Error('Test failure')
+        }}
+      >
+        <button>Test</button>
+      </Form>
+    </MemoryRouter>,
+  )
+  click('Test')
+  await screen.findByText('Test failure')
+})

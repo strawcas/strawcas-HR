@@ -1,0 +1,403 @@
+import { expect, test, type Page } from '@playwright/test'
+
+const password = 'synthetic-staff-password'
+const local = 'http://localhost:5181'
+const issuer = (email: string) => ({
+  id: email,
+  email,
+  app_metadata: {},
+  user_metadata: {},
+  aud: 'authenticated',
+})
+const token = (email: string) => `pilot:${email}`
+const headers = (email: string) => ({
+  Authorization: `Bearer ${token(email)}`,
+})
+const jobFields = {
+  title: 'Recruitment Coordinator',
+  department: 'People',
+  location: 'Manila',
+  employment_type: 'Full-time',
+  description: 'Help coordinate hiring.',
+  responsibilities: 'Run intake and keep records current.',
+  qualifications: 'Recruitment experience.',
+}
+const contact = (name: string, email: string) => ({
+  name,
+  email,
+  phone: '5550100',
+})
+
+async function stubAuth(page: Page) {
+  await page.route('**/auth/v1/**', async (route) => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    const email =
+      request.headers().authorization?.replace('Bearer pilot:', '') ??
+      'admin@example.com'
+    if (path.endsWith('/token')) {
+      const login: { email: string } = request.postDataJSON()
+      await route.fulfill({
+        json: {
+          access_token: token(login.email),
+          refresh_token: `refresh-${login.email}`,
+          token_type: 'bearer',
+          expires_in: 3600,
+          user: issuer(login.email),
+        },
+      })
+    } else if (path.endsWith('/user'))
+      await route.fulfill({ json: { user: issuer(email), ...issuer(email) } })
+    else await route.fulfill({ status: 204 })
+  })
+}
+
+async function signIn(page: Page, email: string) {
+  await stubAuth(page)
+  await page.goto('/sign-in')
+  await page.getByLabel('Work email').fill(email)
+  await page.getByLabel('Password', { exact: true }).fill(password)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(
+    page.getByRole('heading', { name: 'Recruitment overview' }),
+  ).toBeVisible()
+}
+
+async function fillApplicant(page: Page, name: string, email: string) {
+  await page.getByLabel('Full name').fill(name)
+  await page.getByLabel('Email address').fill(email)
+  await page.getByLabel('Phone number').fill('5550100')
+}
+
+test('staff invitations, intake, correction, and organization isolation', async ({
+  page,
+  browser,
+  request,
+}) => {
+  test.setTimeout(60_000)
+  await signIn(page, 'admin@example.com')
+  await page.getByRole('link', { name: 'Settings' }).click()
+  await page.getByLabel('Email address').fill('invited@example.com')
+  await page
+    .getByRole('combobox', { name: 'Role', exact: true })
+    .selectOption('admin', { timeout: 5000 })
+  await page.getByRole('button', { name: 'Send invitation' }).click()
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Invitation recorded' }),
+  ).toBeVisible()
+
+  const recruiter = await browser.newPage()
+  await stubAuth(recruiter)
+  const invite = new URLSearchParams({
+    access_token: token('invited@example.com'),
+    refresh_token: 'fake',
+    expires_in: '3600',
+    token_type: 'bearer',
+    type: 'invite',
+  })
+  await recruiter.goto(`${local}/accept-invite#${invite}`)
+  await recruiter.getByLabel('Create a password').fill(password)
+  await recruiter.getByRole('button', { name: 'Accept invitation' }).click()
+  await expect(
+    recruiter.getByRole('heading', { name: 'Recruitment overview' }),
+  ).toBeVisible()
+  await recruiter.getByRole('link', { name: 'Settings' }).click()
+  await expect(
+    recruiter.getByRole('heading', { name: 'Account' }),
+  ).toBeVisible()
+  await expect(
+    recruiter.getByRole('heading', { name: 'Invite staff' }),
+  ).toBeVisible()
+  const invitedStaff = page
+    .getByRole('listitem')
+    .filter({ hasText: 'invited@example.com' })
+  await invitedStaff
+    .getByLabel('Role for invited@example.com')
+    .selectOption('recruiter')
+  const roleSaved = page.waitForResponse(
+    (response) =>
+      response.url().includes('/api/settings/staff/') &&
+      response.request().method() === 'PATCH',
+  )
+  await invitedStaff.getByRole('button', { name: 'Save role' }).click()
+  expect((await roleSaved).ok()).toBe(true)
+  await recruiter.reload()
+  await expect(
+    recruiter.getByRole('heading', { name: 'Account' }),
+  ).toBeVisible()
+  await expect(
+    recruiter.getByRole('heading', { name: 'Invite staff' }),
+  ).toHaveCount(0)
+
+  await recruiter.getByRole('link', { name: 'Jobs' }).click()
+  await recruiter.getByRole('link', { name: 'New job' }).click()
+  for (const [name, value] of [
+    ['Job title', jobFields.title],
+    ['Department', jobFields.department],
+    ['Location', jobFields.location],
+    ['Employment type', jobFields.employment_type],
+    ['Description', jobFields.description],
+    ['Responsibilities', jobFields.responsibilities],
+    ['Qualifications and requirements', jobFields.qualifications],
+  ])
+    await recruiter.getByLabel(name, { exact: true }).fill(value)
+  await recruiter.getByRole('button', { name: 'Create draft' }).click()
+  await recruiter.getByRole('button', { name: 'Edit job' }).click()
+  await recruiter
+    .getByLabel('Location', { exact: true })
+    .fill('Manila · Hybrid')
+  await recruiter.getByRole('button', { name: 'Save job' }).click()
+  await expect(
+    recruiter.getByText('People · Manila · Hybrid · Full-time'),
+  ).toBeVisible()
+  await recruiter.getByRole('button', { name: 'Publish job' }).click()
+  const publicLink = recruiter.getByRole('link', { name: 'Public page' })
+  const publicPath = await publicLink.getAttribute('href')
+  expect(publicPath).toBeTruthy()
+  await recruiter.getByRole('button', { name: 'Copy public link' }).click()
+  await expect(
+    recruiter
+      .getByRole('status')
+      .filter({ hasText: /public link copied|public page to copy/i }),
+  ).toBeVisible()
+
+  const anonymous = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+  })
+  await anonymous.goto(local + publicPath)
+  await expect(
+    anonymous.getByText('The recruiting organization uses', { exact: false }),
+  ).toBeVisible()
+  expect(
+    await anonymous.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(390)
+  await fillApplicant(anonymous, 'Public Candidate', 'public@example.com')
+  await anonymous.getByLabel('Résumé').setInputFiles({
+    name: 'spoof.pdf',
+    mimeType: 'application/pdf',
+    buffer: Buffer.from('bad file'),
+  })
+  await anonymous.getByRole('button', { name: 'Submit application' }).click()
+  await expect(anonymous.getByRole('alert')).toContainText('valid PDF or DOCX')
+  await anonymous.getByLabel('Résumé').setInputFiles('data/pilot/sample.pdf')
+  await anonymous.getByRole('button', { name: 'Submit application' }).click()
+  await expect(anonymous.getByRole('status')).toContainText(
+    'Your application has been received',
+  )
+  const secondApplicant = await browser.newPage()
+  await secondApplicant.goto(local + publicPath)
+  await expect(
+    secondApplicant.getByRole('heading', { name: 'Apply for this job' }),
+  ).toBeVisible()
+  await fillApplicant(secondApplicant, 'DOCX Candidate', 'docx@example.com')
+  await secondApplicant
+    .getByLabel('Résumé')
+    .setInputFiles('data/pilot/sample.docx')
+  await secondApplicant
+    .getByRole('button', { name: 'Submit application' })
+    .click()
+  await expect(secondApplicant.getByRole('status')).toContainText(
+    'Your application has been received',
+  )
+  await secondApplicant.close()
+
+  const jobUrl = recruiter.url()
+  const jobId = new URL(jobUrl).pathname.split('/').at(-1)
+  await recruiter.getByRole('link', { name: 'Applicants', exact: true }).click()
+  await recruiter.getByLabel('Search').fill('Public')
+  await recruiter.getByRole('button', { name: 'Apply filters' }).click()
+  await recruiter.getByRole('link', { name: 'Public Candidate' }).click()
+  const appId = new URL(recruiter.url()).pathname.split('/').at(-1)
+  const downloading = recruiter.waitForEvent('download')
+  await recruiter.getByRole('button', { name: 'Download résumé' }).click()
+  expect((await downloading).suggestedFilename()).toBe('resume.pdf')
+  await recruiter.getByLabel('Internal note').fill('Reviewed synthetic résumé.')
+  await recruiter.getByRole('button', { name: 'Add note' }).click()
+  await expect(recruiter.getByText('Reviewed synthetic résumé.')).toBeVisible()
+
+  await recruiter.goto(jobUrl)
+  await recruiter
+    .getByLabel('Destination stage for Public Candidate')
+    .selectOption({ label: 'Hired' })
+  await recruiter
+    .getByRole('button', { name: 'Move Public Candidate' })
+    .press('Enter')
+  await recruiter
+    .getByLabel('Destination stage for DOCX Candidate')
+    .selectOption({ label: 'Rejected' })
+  await recruiter
+    .getByRole('button', { name: 'Move DOCX Candidate' })
+    .press('Enter')
+  await recruiter.getByRole('button', { name: 'Close job' }).click()
+  await expect(recruiter.getByText('closed', { exact: true })).toBeVisible()
+  await anonymous.reload()
+  await expect(anonymous.getByRole('alert')).toContainText(
+    'no longer accepting',
+  )
+  await recruiter
+    .getByLabel('Destination stage for Public Candidate')
+    .selectOption({ label: 'Screening' })
+  await recruiter
+    .getByRole('button', { name: 'Reopen Public Candidate' })
+    .press('Enter')
+  await expect(
+    recruiter.getByRole('status').filter({
+      hasText: 'Public Candidate reopened',
+    }),
+  ).toBeVisible()
+  await expect(
+    recruiter.getByRole('link', { name: 'Public Candidate' }),
+  ).toBeFocused()
+  await recruiter
+    .getByLabel('Destination stage for DOCX Candidate')
+    .selectOption({ label: 'Applied' })
+  await recruiter
+    .getByRole('button', { name: 'Reopen DOCX Candidate' })
+    .press('Enter')
+  await expect(
+    recruiter
+      .getByRole('status')
+      .filter({ hasText: 'DOCX Candidate reopened' }),
+  ).toBeVisible()
+  await recruiter.getByRole('link', { name: 'Public Candidate' }).click()
+  const history = recruiter.locator('section').filter({
+    has: recruiter.getByRole('heading', { name: 'Application history' }),
+  })
+  await expect(history).toContainText('Hired → Screening')
+  await expect(history).toContainText('Applied → Hired')
+
+  await recruiter.goto(jobUrl)
+  await recruiter.getByRole('link', { name: 'Register applicant' }).click()
+  await recruiter.getByLabel('Application source').selectOption('Referral')
+  await fillApplicant(recruiter, 'Late Candidate', 'late@example.com')
+  await recruiter.getByRole('button', { name: 'Save applicant' }).click()
+  await expect(
+    recruiter.getByRole('heading', { name: 'Late Candidate' }),
+  ).toBeVisible()
+  await recruiter
+    .getByLabel('Résumé', { exact: false })
+    .setInputFiles('data/pilot/sample.pdf')
+  await recruiter.getByRole('button', { name: 'Upload résumé' }).click()
+  await expect(
+    recruiter.getByRole('button', { name: 'Download résumé' }),
+  ).toBeVisible()
+
+  const expired = await request.post('/api/jobs', {
+    headers: headers('invited@example.com'),
+    data: {
+      ...jobFields,
+      title: 'Expired opening',
+      deadline: '2024-01-01T00:00:00Z',
+    },
+  })
+  const expiredJob: { id: string; public_id: string } = await expired.json()
+  await request.post(`/api/jobs/${expiredJob.id}/publication/publish`, {
+    headers: headers('invited@example.com'),
+  })
+  await recruiter.goto(`${local}/jobs/${expiredJob.id}`)
+  await recruiter.getByRole('link', { name: 'Register applicant' }).click()
+  await recruiter.getByLabel('Application source').selectOption('Other')
+  await fillApplicant(recruiter, 'Expired Job Candidate', 'expired@example.com')
+  await recruiter.getByRole('button', { name: 'Save applicant' }).click()
+  await expect(
+    recruiter.getByRole('heading', { name: 'Expired Job Candidate' }),
+  ).toBeVisible()
+  await anonymous.goto(`${local}/apply/${expiredJob.public_id}`)
+  await expect(anonymous.getByRole('alert')).toContainText(
+    'no longer accepting',
+  )
+
+  await recruiter.getByRole('link', { name: 'Dashboard', exact: true }).click()
+  await expect(
+    recruiter.getByRole('link', { name: /Total applicants/ }),
+  ).toContainText('4')
+  await expect(
+    recruiter.getByRole('link', { name: /^Hired/ }).first(),
+  ).toContainText('0')
+  await expect(
+    recruiter.getByRole('link', { name: 'Decision corrected' }).first(),
+  ).toBeVisible()
+  const outside = headers('other@example.com')
+  for (const path of [
+    `/api/jobs/${jobId}`,
+    `/api/jobs/${jobId}/stages`,
+    `/api/applications/${appId}`,
+    `/api/applications/${appId}/resume`,
+  ]) {
+    expect((await request.get(path, { headers: outside })).status()).toBe(404)
+  }
+  expect(
+    (
+      await request.post(`/api/jobs/${jobId}/applications`, {
+        headers: outside,
+        multipart: {
+          ...contact('Outside', 'outside@example.com'),
+          source: 'Other',
+        },
+      })
+    ).status(),
+  ).toBe(404)
+  expect(
+    (
+      await request.post(`/api/applications/${appId}/notes`, {
+        headers: outside,
+        data: { text: 'Outside' },
+      })
+    ).status(),
+  ).toBe(404)
+  expect(
+    (
+      await request.post(`/api/applications/${appId}/decision/reopen`, {
+        headers: outside,
+        data: { stage_id: 'unknown', revision: 2 },
+      })
+    ).status(),
+  ).toBe(404)
+  const second = await request.get('/api/dashboard', { headers: outside })
+  expect(await second.json()).toMatchObject({
+    total_applicants: 0,
+    activity: [],
+  })
+
+  await recruiter.getByRole('button', { name: 'Sign out' }).click()
+  await expect(
+    recruiter.getByRole('heading', { name: 'Sign in' }),
+  ).toBeVisible()
+  await recruiter.getByLabel('Work email').fill('invited@example.com')
+  await recruiter.getByLabel('Password', { exact: true }).fill(password)
+  await recruiter.getByRole('button', { name: 'Sign in' }).click()
+  await expect(
+    recruiter.getByRole('heading', { name: 'Recruitment overview' }),
+  ).toBeVisible()
+  await page
+    .getByRole('button', { name: 'Revoke access for invited@example.com' })
+    .click()
+  await expect(page.getByText('revoked', { exact: true })).toBeVisible()
+  await recruiter.getByRole('link', { name: 'Jobs', exact: true }).click()
+  await expect(recruiter.getByRole('alert')).toContainText('active staff')
+  await anonymous.close()
+  await recruiter.close()
+})
+
+test('workspace and public status fit a narrow viewport and keep keyboard focus visible', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await signIn(page, 'recruiter@example.com')
+  for (const label of ['Dashboard', 'Jobs', 'Applicants', 'Settings']) {
+    await page
+      .getByRole('navigation', { name: 'Workspace' })
+      .getByRole('link', { name: label })
+      .click()
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(390)
+  }
+  await page.getByRole('link', { name: 'Skip to content' }).focus()
+  await expect(
+    page.getByRole('link', { name: 'Skip to content' }),
+  ).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('main')).toBeFocused()
+})

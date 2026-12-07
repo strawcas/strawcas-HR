@@ -1,0 +1,37 @@
+[project]
+name = "strawcas-hr"
+version = "0.1.0"
+requires-python = ">=3.13"
+dependencies = ["backend"]
+
+[tool.uv.sources]
+backend = { workspace = true }
+
+[dependency-groups]
+dev = ["coverage[toml]", "pyright", "pytest", "pytest-cov", "ruff"]
+
+[tool.uv.workspace]
+members = ["backend"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "UP", "B"]
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["fastapi.Depends", "fastapi.File", "fastapi.Form", "fastapi.Query"]
+
+[tool.pyright]
+include = ["backend/src", "backend/tests", "backend/migrations"]
+venvPath = "."
+venv = ".venv"
+
+[tool.pytest.ini_options]
+testpaths = ["backend/tests"]
+markers = ["postgres: isolated PostgreSQL integration tests"]
+
+[tool.coverage.run]
+branch = true
+source = ["backend/src/backend"]

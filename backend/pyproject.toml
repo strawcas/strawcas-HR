@@ -1,0 +1,28 @@
+[project]
+name = "backend"
+version = "0.1.0"
+description = "Strawcas HR REST API"
+readme = "README.md"
+authors = [
+    { name = "Joseph Gabriel Castro", email = "josephgabrielcastro20work@gmail.com" }
+]
+requires-python = ">=3.13"
+dependencies = [
+    "alembic",
+    "fastapi>=0.165.2",
+    "httpx",
+    "psycopg[binary]",
+    "pydantic-settings",
+    "pydantic[email]",
+    "pypdf",
+    "python-multipart",
+    "sqlalchemy",
+    "uvicorn",
+]
+
+[project.scripts]
+backend = "backend.dev:main"
+
+[build-system]
+requires = ["uv_build>=0.13.4,<0.14.0"]
+build-backend = "uv_build"

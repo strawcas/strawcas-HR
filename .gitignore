@@ -1,0 +1,39 @@
+# Local environment files
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+
+# Python and uv
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.uv-cache/
+.coverage
+
+# Node and Vite
+node_modules/
+dist-ssr/
+*.tsbuildinfo
+coverage/
+test-results/
+playwright-report/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Logs, editor settings, and OS metadata
+*.log
+/.vscode/*
+!/.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+Desktop.ini

@@ -1,0 +1,1 @@
+"""Strawcas HR backend."""
