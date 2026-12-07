@@ -24,8 +24,12 @@ Use an existing designated development project and synthetic data. Keep local se
 - Set `DATABASE_URL` to the project's direct PostgreSQL connection or session pooler connection. Use the database owner for migrations and development. The migration chain enables row-level security on the pilot tables with no client access policies. The backend accesses PostgreSQL through its own connection.
 - Set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` (a publishable key or legacy anon JWT), and the server-only `SUPABASE_SERVICE_ROLE_KEY`. The server key needs access to Auth admin invitations and user lookup, and to private Storage bucket metadata and object upload, download, and deletion.
 - Disable new user signups in Supabase Auth and enable email/password sign-in. Set the Site URL to `APP_ORIGIN` and allow the exact invitation redirect `http://localhost:5173/accept-invite` when using the default origin. The invitation email should link to Supabase's confirmation URL so it can verify the invite and redirect with the authenticated session.
-- Set `SUPABASE_BUCKET` to an existing private bucket. Keep anonymous and ordinary authenticated Storage access disabled for this bucket. The application checks the bucket's privacy before uploads and serves authorized staff downloads as attachments.
-- Set `DEV_SUPABASE_PROJECT_REF`, `DEV_DATABASE_HOST`, `DEV_DATABASE_USER`, and `DEV_DATABASE_NAME` to the approved development target. Set `DEV_ADMIN_EMAIL` to the designated test inbox. Setup, seed, and cleanup validate the project identity and database target before opening a connection.
+- Set `SUPABASE_BUCKET=pilot-resumes` for the approved development bucket. It is private and accepts PDF and DOCX up to 10 MiB. Keep anonymous and ordinary authenticated Storage access disabled. The application checks the bucket's privacy before uploads and serves authorized staff downloads as attachments.
+- Set `DEV_SUPABASE_PROJECT_REF`, `DEV_DATABASE_HOST`, `DEV_DATABASE_USER`, and `DEV_DATABASE_NAME` to the approved development target. Setup, seed, and cleanup validate the project identity and database target before opening a connection.
+
+### Test staff inboxes
+
+Keep the designated addresses in the ignored root `.env`. `TEST_ADMIN_EMAIL` receives the first organization-admin invitation. Use that same address for `DEV_ADMIN_EMAIL` when invoking `npm run setup:dev`. `TEST_RECRUITER_EMAIL` receives the staff invitation after the admin has joined. Accept each invitation manually in its own browser session, set a test password, and confirm the workspace opens. Keep applicant records and résumés synthetic.
 
 ```powershell
 npm run db:migrate
@@ -49,10 +53,12 @@ Run `npm run cleanup:documents` against the designated development project to re
 
 The offline run passed 13 pytest tests, 10 Vitest tests, and 3 Playwright tests. The 3 PostgreSQL tests passed, and the migration command reached Alembic revision `0005` on an empty disposable database. Backend coverage reached 91.3%. Frontend line coverage reached 95.8%. The development smoke check used an isolated SQLite override and confirmed that the Vite health proxy responded and both processes stopped.
 
-### Supabase preflight
+### Supabase live verification
 
-The updated database URL matches the Supabase project URL and passed a read-only PostgreSQL query. FastAPI and Vite started with the configured environment, and the proxied health endpoint returned `{"status":"ok"}`.
+The developer designated the project for development, approved the privacy notice, and configured a publishable key and two test inboxes. Alembic reached revision `0005` on the hosted PostgreSQL database. All eight pilot tables have row-level security enabled.
 
-The database has no Alembic version table. Supabase reports email sign-in and public signup enabled. The configured server key authenticated the read-only Auth and Storage requests, and Storage reported zero private buckets. The workspace is still missing `SUPABASE_PUBLISHABLE_KEY` and an explicit development target for provisioning.
+The approved `pilot-resumes` bucket was created as private. The backend Storage adapter uploaded a synthetic PDF and downloaded matching bytes. The public and authenticated object endpoints both denied the anonymous publishable-key caller. The disposable verification object was removed.
 
-Live acceptance remains pending. Before provisioning, confirm the development target and migrations, designate a private résumé bucket and two test inboxes, configure the Auth signup and invitation redirect settings, and approve the public privacy notice. The preflight issued only read requests and sent no email.
+The local Vite proxy passed the health check with the hosted development configuration. The app advertised the browser publishable key, and `GET /api/me` returned HTTP 401 without a session.
+
+The last observed Auth configuration still allowed public signup. Invitation delivery, acceptance, and the application workflow are pending confirmation of the signup and redirect settings.

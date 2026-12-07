@@ -69,7 +69,7 @@ Use the database constraint as the final duplicate guard for writes, including c
 - [ ] Authorized staff can download a résumé by application ID. Anonymous, revoked, and other-organization sessions are denied. Verify anonymous direct access to a private object is denied and public responses expose neither storage paths nor applicant records.
 - [x] `npm run check:postgres` verifies concurrent public and manual intake, uniqueness enforcement, public submission versus close ordering, manual registration concurrent with closing, migration integrity, and metadata consistency. Offline storage tests inject upload, finalization, and cleanup failures and verify retry behavior and preservation of the previous résumé.
 - [x] Playwright submits public PDF and DOCX applications through `/apply/{publicId}`, checks the notice and validation states, and sees confirmation. The recruiter finds an application on `/applicants`, opens `/applicants/{applicationId}`, downloads the résumé, and adds a note. The recruiter registers applicants for a closed job and an expired published job and attaches a résumé later. Both public links remain unavailable.
-- [ ] With an approved, configured private development bucket, verify one synthetic upload, authorized download, and anonymous access denial against Supabase Storage. Document its setup, the permissions it needs, and how to retry document cleanup.
+- [x] With an approved, configured private development bucket, verify one synthetic upload, authorized download, and anonymous access denial against Supabase Storage. Document its setup, the permissions it needs, and how to retry document cleanup.
 
 ## Phase 5 · Recruitment pipeline and history
 
@@ -107,8 +107,8 @@ At each implementation phase, verify the checkboxes, obtain the independent revi
 
 The local suite uses SQLite and stubbed Supabase Auth and Storage. PostgreSQL migrations and concurrent operations run in a disposable Docker database. The documented migration command reached revision `0005` on an empty database.
 
-The updated database URL matched the configured Supabase project and passed a read-only query. The database has no Alembic version table, and the project reports public signup enabled and zero private buckets. The real-config Vite proxy and FastAPI health endpoint passed. The backend reported no browser publishable key configured.
+The approved development database migrated to revision `0005`, and PostgreSQL reports row-level security enabled on all eight pilot tables. The `pilot-resumes` bucket is private. The backend Storage adapter uploaded and downloaded a synthetic PDF with matching bytes. Both direct object routes denied anonymous access, and the disposable verification object was removed.
 
-The development target, Auth signup and redirect configuration, private bucket, designated invitation inboxes, and privacy notice confirmation are still needed for live acceptance. Staff provisioning, duplicate invitation reconciliation, repeatable seeding, and private document authorization were exercised with isolated data and service substitutes. Direct Supabase object denial, live email delivery, and the configured development intake-to-decision walkthrough remain pending.
+The developer approved the privacy notice and designated the admin and recruiter inboxes. Live invitation delivery and acceptance, repeatable development seeding, application-level résumé authorization, and the intake-to-decision walkthrough remain pending. The last observed Auth settings still allowed public signup, and the invitation redirect awaits confirmation.
 
 Independent reviews led to the database row-level security migration, provider invitation reconciliation, locked administrator authorization, private-bucket validation, replay handling for stage changes, and fixes to keyboard focus and browser uploads.
