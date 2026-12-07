@@ -1,8 +1,12 @@
 from pathlib import Path
 from typing import Self
 
+from pydantic import PositiveInt, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL
+
+NEMOTRON_FREE = "nvidia/nemotron-3.5-super-vl:free"
+JEV = "typesafe/jev-1.14"
 
 
 class Settings(BaseSettings):
@@ -23,6 +27,33 @@ class Settings(BaseSettings):
     app_origin: str = "http://localhost:5173"
     submission_limit: int = 12
     submission_window_seconds: int = 600
+    openrouter_key: SecretStr = SecretStr("")
+    openrouter_eval_key: SecretStr = SecretStr("")
+    openrouter_extraction_model: str = NEMOTRON_FREE
+    openrouter_screening_model: str = NEMOTRON_FREE
+    openrouter_judge_model: str = JEV
+    openrouter_provider: str = "nvidia"
+    openrouter_requests_per_minute: PositiveInt = 50
+    openrouter_requests_per_24_hours: PositiveInt = 900
+    openrouter_max_concurrent_requests: PositiveInt = 25
+    openrouter_free_account_daily_limit: PositiveInt = 50
+    openrouter_verified_extraction_model: str = ""
+    openrouter_verified_screening_model: str = ""
+    openrouter_verified_provider: str = ""
+    screening_synthetic_organization_id: str = ""
+    screening_eval_budget_usd: str = "0"
+    screening_max_elapsed_seconds: PositiveInt = 172800
+    screening_max_active_seconds: PositiveInt = 180
+    screening_model_timeout_seconds: PositiveInt = 45
+    screening_max_attempts: PositiveInt = 2
+    screening_max_model_calls: PositiveInt = 8
+    screening_max_tool_calls: PositiveInt = 12
+    screening_max_input_tokens_per_call: PositiveInt = 8000
+    screening_max_output_tokens_per_call: PositiveInt = 2048
+    screening_max_total_tokens: PositiveInt = 32000
+    langfuse_public_key: str = ""
+    langfuse_secret_key: SecretStr = SecretStr("")
+    langfuse_base_url: str = ""
 
     @classmethod
     def isolated(cls, database: str | Path = ":memory:") -> Self:

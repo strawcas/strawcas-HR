@@ -6,12 +6,13 @@ dependencies = ["backend"]
 
 [tool.uv.sources]
 backend = { workspace = true }
+screening-agent = { workspace = true }
 
 [dependency-groups]
 dev = ["coverage[toml]", "pyright", "pytest", "pytest-cov", "ruff"]
 
 [tool.uv.workspace]
-members = ["backend"]
+members = ["backend", "agent"]
 
 [tool.ruff]
 line-length = 100
@@ -24,7 +25,7 @@ select = ["E4", "E7", "E9", "F", "I", "UP", "B"]
 extend-immutable-calls = ["fastapi.Depends", "fastapi.File", "fastapi.Form", "fastapi.Query"]
 
 [tool.pyright]
-include = ["backend/src", "backend/tests", "backend/migrations"]
+include = ["backend/src", "backend/tests", "backend/migrations", "agent/src"]
 venvPath = "."
 venv = ".venv"
 
@@ -34,4 +35,4 @@ markers = ["postgres: isolated PostgreSQL integration tests"]
 
 [tool.coverage.run]
 branch = true
-source = ["backend/src/backend"]
+source = ["backend/src/backend", "agent/src/screening_agent"]
