@@ -5,7 +5,7 @@ from collections import Counter
 from decimal import Decimal
 from math import ceil
 from pathlib import Path
-from time import monotonic
+from time import monotonic, sleep
 from typing import TypedDict
 
 import httpx
@@ -63,6 +63,12 @@ def load_json(path: Path):
 def save_json(path: Path, value: object) -> None:
     temporary = path.with_suffix(".tmp")
     temporary.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
+    for delay in (0.05, 0.1, 0.2, 0.4):
+        try:
+            temporary.replace(path)
+            return
+        except PermissionError:
+            sleep(delay)
     temporary.replace(path)
 
 
@@ -111,12 +117,21 @@ def grade(cases: list[EvalCase], records: dict) -> dict[str, object]:
                 contacts["present"] += 1
                 compare = digits if field == "phone" else normalized
                 contacts["matched"] += bool(actual and compare(actual) == compare(expected))
-        actual_skills = {normalized(fact["value"]) for fact in extraction.get("skills", [])}
-        expected_skills = {normalized(case.skill)}
+        expected_facts = {
+            (fact.category, normalized(fact.evidence), normalized(value)): index
+            for index, fact in enumerate(case.qualifications)
+            for value in fact.values
+        }
+        actual_facts = {
+            (category, normalized(fact["evidence"]), normalized(fact["value"]))
+            for category in ("skills", "experience", "education", "certifications")
+            for fact in extraction.get(category, [])
+        }
+        matched = {expected_facts[fact] for fact in actual_facts if fact in expected_facts}
         qualifications.update(
-            tp=len(actual_skills & expected_skills),
-            fp=len(actual_skills - expected_skills),
-            fn=len(expected_skills - actual_skills),
+            tp=len(matched),
+            fp=len(actual_facts - expected_facts.keys()),
+            fn=len(case.qualifications) - len(matched),
         )
         requirements = {
             finding["requirement_id"]: finding
@@ -291,6 +306,23 @@ def judge_scores(
         raise Problem(409, "The evaluation case exceeds the paid request size budget.")
     key = settings.openrouter_eval_key.get_secret_value()
     amount = dollars(price * (len(body) * len(RUBRIC) + 4096))
+    key_info = httpx.get(f"{ROOT}/v1/key", headers={"Authorization": f"Bearer {key}"}, timeout=10)
+    key_info.raise_for_status()
+    info = key_info.json()["data"]
+    if (
+        info.get("limit") is None
+        or dollars(info["limit"]) > budget.cap
+        or "limit_reset" not in info
+        or info["limit_reset"] is not None
+        or info.get("limit_remaining") is None
+    ):
+        raise Problem(
+            409, "The dedicated OpenRouter key needs a verified, non-resetting spending limit."
+        )
+    if amount > dollars(info["limit_remaining"]):
+        raise Problem(
+            409, "The next Jev request would exceed the OpenRouter key's remaining budget."
+        )
     attempt = budget.reserve(amount)
     billed = False
 
@@ -310,7 +342,7 @@ def judge_scores(
             return {}
         raise
     if (
-        not decision.model.startswith(settings.openrouter_judge_model)
+        decision.model != settings.openrouter_judge_model
         or (decision.provider or "").casefold() != "typesafe"
     ):
         raise Problem(409, "OpenRouter returned a different Jev model or provider.")
@@ -344,23 +376,13 @@ def agreement(holdout: list[Holdout], answers: dict[str, dict]) -> dict[str, Agr
     return report
 
 
-def run_judge(settings: Settings, args, folder: Path, records: dict) -> dict[str, object]:
+def run_judge(
+    settings: Settings, args, folder: Path, records: dict, cases: list[EvalCase]
+) -> dict[str, object]:
     cap = dollars(settings.screening_eval_budget_usd)
     key = settings.openrouter_eval_key.get_secret_value()
     if not cap or not key or key == settings.openrouter_key.get_secret_value():
         raise Problem(409, "An explicit Jev budget and dedicated evaluation key are required.")
-    key_info = httpx.get(f"{ROOT}/v1/key", headers={"Authorization": f"Bearer {key}"}, timeout=10)
-    key_info.raise_for_status()
-    info = key_info.json()["data"]
-    if (
-        info.get("limit") is None
-        or dollars(info["limit"]) > cap
-        or info.get("limit_remaining") is None
-    ):
-        raise Problem(
-            409,
-            "The dedicated OpenRouter key must have a verified spending limit within the approved budget.",
-        )
     price = judge_price(settings.openrouter_judge_model, key)
     budget = EvaluationBudget(folder / "judge_budget.sqlite3", cap)
     scores_file = folder / "judge_scores.json"
@@ -385,7 +407,10 @@ def run_judge(settings: Settings, args, folder: Path, records: dict) -> dict[str
             "evidence": ["Skills: SQL"],
             "questions": ["How did you use SQL?"],
         }
-        return {"compatibility": cached("compatibility", smoke), "budget_usd": budget.totals()}
+        smoke_scores = cached("compatibility", smoke)
+        if smoke_scores.keys() != RUBRIC.keys():
+            raise Problem(409, "Jev did not return both typed compatibility answers.")
+        return {"compatibility": smoke_scores, "budget_usd": budget.totals()}
     holdout = [Holdout.model_validate(row) for row in load_json(DATA / "jev_holdout.json")]
     if len(holdout) < 30 or any(
         case.labels is None
@@ -410,15 +435,24 @@ def run_judge(settings: Settings, args, folder: Path, records: dict) -> dict[str
             409, "The human-labeled holdout or rubric changed. Start a new evaluation run."
         )
     save_json(validation_path, heldout)
-    validation = agreement(holdout, {case.id: cached("holdout", case.state) for case in holdout})
+    holdout_answers = {case.id: cached("holdout", case.state) for case in holdout}
+    validation = agreement(holdout, holdout_answers)
+    report: dict[str, object] = {
+        "holdout": validation,
+        "holdout_valid_cases": sum(
+            answers.keys() == RUBRIC.keys() for answers in holdout_answers.values()
+        ),
+        "holdout_expected_cases": len(holdout),
+        "interview_expected_cases": len(cases),
+    }
     if not all(result["passed"] for result in validation.values()):
-        return {
-            "holdout": validation,
-            "interview_quality": "unverified",
-            "budget_usd": budget.totals(),
-        }
+        return report | {"interview_quality": "unverified", "budget_usd": budget.totals()}
     accepted = 0
-    for case_id, record in records.items():
+    valid = 0
+    pending = 0
+    for case in cases:
+        record = records.get(case.id, {})
+        pending += record.get("status") not in (Status.COMPLETED, Status.FAILED)
         assessment = record.get("report")
         if not assessment:
             continue
@@ -427,11 +461,19 @@ def run_judge(settings: Settings, args, folder: Path, records: dict) -> dict[str
             "evidence": assessment["evidence"],
             "questions": assessment["findings"]["interview_questions"],
         }
-        answers = cached(case_id, state)
-        accepted += answers.keys() == RUBRIC.keys() and all(
-            value >= 4 for value in answers.values()
-        )
-    return {"holdout": validation, "interview_pass_cases": accepted, "budget_usd": budget.totals()}
+        answers = cached(case.id, state)
+        if answers.keys() == RUBRIC.keys():
+            valid += 1
+            accepted += all(value >= 4 for value in answers.values())
+    pass_rate = ratio(accepted, len(cases))
+    return report | {
+        "interview_pass_cases": accepted,
+        "interview_valid_cases": valid,
+        "interview_pending_cases": pending,
+        "interview_pass_rate": pass_rate,
+        "interview_quality": "unverified" if pending else ("pass" if pass_rate >= 0.90 else "fail"),
+        "budget_usd": budget.totals(),
+    }
 
 
 def run() -> None:
@@ -481,7 +523,7 @@ def run() -> None:
     path = folder / "results.json"
     records = load_json(path) if path.exists() else {}
     if args.judge and args.compatibility:
-        print(json.dumps(run_judge(settings, args, folder, records), indent=2))
+        print(json.dumps(run_judge(settings, args, folder, records, cases), indent=2))
         return
     router = OpenRouter(settings)
     router.headers()
@@ -555,7 +597,7 @@ def run() -> None:
             "shared development database" if quota_engine else "isolated evaluation database"
         )
         if args.judge:
-            report["judge"] = run_judge(settings, args, folder, records)
+            report["judge"] = run_judge(settings, args, folder, records, cases)
         print(json.dumps(report, indent=2))
     finally:
         engine.dispose()
@@ -566,7 +608,7 @@ def run() -> None:
 def main() -> None:
     try:
         run()
-    except (Problem, httpx.HTTPError, ValueError) as error:
+    except (Problem, httpx.HTTPError, ValueError, OSError) as error:
         raise SystemExit(
             error.detail
             if isinstance(error, Problem)

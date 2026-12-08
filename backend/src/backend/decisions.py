@@ -35,7 +35,7 @@ RUBRIC = {
 
 class Score(BaseModel):
     type: str
-    score: float = Field(ge=0, le=4, allow_inf_nan=False)
+    score: float = Field(strict=True, ge=0, le=4, allow_inf_nan=False)
 
 
 class DecisionsUsage(BaseModel):

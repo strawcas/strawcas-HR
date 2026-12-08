@@ -8,7 +8,7 @@ from backend.config import NEMOTRON_FREE, Settings
 from backend.db import Base, engine_for
 from backend.decisions import judge_request
 from backend.errors import Problem
-from backend.extraction import Extraction, Qualifications, extract, validate_sources
+from backend.extraction import Extraction, Fact, Qualifications, extract, validate_sources
 from backend.openrouter import OpenRouter, RateLimited, retry_delay
 from backend.resume_text import extract_text
 from backend.resumes import Resume, validate_resume
@@ -179,6 +179,15 @@ def test_unambiguous_contact_hints_use_only_literal_source_values():
     assert ambiguous.name is ambiguous.email is ambiguous.phone is None
 
 
+def test_duration_entry_can_ground_both_a_skill_and_experience():
+    skill = Fact(value="Excel", evidence="Excel: 1 year")
+    duration = Fact(value="Excel: 1 year", evidence="Excel: 1 year")
+    result = Qualifications(skills=[skill], experience=[duration], education=[], certifications=[])
+    validate_sources(result, "Excel: 1 year")
+    assert result.skills == [skill]
+    assert result.experience == [duration]
+
+
 def test_decisions_contract():
     score = {"type": "score", "score": 3.4}
     answers = {"relevance": score, "usefulness": score}
@@ -197,6 +206,10 @@ def test_decisions_contract():
 
     result = judge_request(model="typesafe/jev-1.14", key="test", state={}, post=post)
     assert result.scores() == {"relevance": 4.4, "usefulness": 4.4}
+    for invalid in ("3.4", True):
+        answers["relevance"] = {"type": "score", "score": invalid}
+        with pytest.raises(Problem, match="invalid judge scores"):
+            judge_request(model="typesafe/jev-1.14", key="test", state={}, post=post)
     answers["relevance"] = {"type": "refusal"}
     with pytest.raises(Problem, match="invalid judge scores"):
         judge_request(model="typesafe/jev-1.14", key="test", state={}, post=post)

@@ -8,13 +8,21 @@ from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
 from backend.resumes import Resume
 
+Category = Literal["skills", "experience", "education", "certifications"]
+
+
+class ExpectedFact(BaseModel):
+    category: Category
+    evidence: str
+    values: list[str]
+
 
 class EvalCase(BaseModel):
     id: str
     kind: Literal["pdf", "docx"]
     lines: list[str]
     phone: str | None
-    skill: str
+    qualifications: list[ExpectedFact]
     job_description: str = "Synthetic verification job."
     requirements: list[str]
     outcomes: list[Literal["supported", "documented_gap", "insufficient_evidence"]]

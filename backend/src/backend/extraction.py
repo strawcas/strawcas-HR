@@ -137,7 +137,8 @@ def extract[T: Qualifications](
                         "Copy values and evidence verbatim. Include only job-related work, skills, education and "
                         "certifications. For each fact, put the shortest exact value in value and the line "
                         "containing it in evidence. For example, Technical skills: SQL supports value SQL and "
-                        "evidence Technical skills: SQL. Include documented facts for every populated category. "
+                        "evidence Technical skills: SQL. A line like Excel: 1 year documents both the skill Excel "
+                        "and the experience Excel: 1 year. Include documented facts for every populated category. "
                         "Use empty lists only for missing qualifications. " + scope
                     ),
                 },
