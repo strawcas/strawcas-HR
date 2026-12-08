@@ -9,7 +9,7 @@ from backend.config import NEMOTRON_FREE
 from backend.db import utcnow
 from backend.extraction import Extraction
 from backend.extraction_models import ExtractionReceipt, ResumeQualifications
-from backend.intake_ai import NOTICE, digest, store_receipt
+from backend.intake_ai import NOTICE, digest, purge_receipts, store_receipt
 from backend.job_models import Job
 from backend.openrouter import OpenRouter
 from backend.resumes import Resume
@@ -20,7 +20,7 @@ from sqlalchemy import select
 
 
 def test_public_ai_opt_in_and_receipt(pilot):
-    client, _, _ = pilot
+    client, _, storage = pilot
     job = make_job(client)
     org = client.get("/api/me", headers=R).json()["organization"]["id"]
     settings = client.app.state.settings
@@ -65,15 +65,19 @@ def test_public_ai_opt_in_and_receipt(pilot):
     assert autofill.json()["email"] == "casey@example.com"
     assert len(calls) == 1
     contact = {**CONTACT, "ai_notice": NOTICE, "extraction_receipt": autofill.json()["receipt"]}
-    assert (
-        client.post(
-            f"{public}/applications", data={**contact, "ai_screening": "no"}, files=files
-        ).status_code
-        == 200
+    submitted = client.post(
+        f"{public}/applications", data={**contact, "ai_screening": "no"}, files=files
     )
+    repeated = client.post(
+        f"{public}/applications", data={**contact, "ai_screening": "no"}, files=files
+    )
+    assert submitted.status_code == repeated.status_code == 200
+    assert submitted.json() == repeated.json()
+    assert len(storage.documents) == 1
     with client.app.state.session_factory() as db:
-        row = db.scalar(select(Application).where(Application.job_id == job["id"]))
-        assert row and row.ai_screening is False and not row.screening_pending
+        row = db.scalars(select(Application).where(Application.job_id == job["id"])).one()
+        assert row.ai_screening is False and not row.screening_pending
+        assert row.name == CONTACT["name"] and row.email == CONTACT["email"]
         assert db.scalar(select(ExtractionReceipt)) is None
         assert db.scalar(select(ResumeQualifications)) is None
     assert len(calls) == 1
@@ -86,17 +90,26 @@ def test_public_ai_opt_in_and_receipt(pilot):
         data={"ai_autofill": "yes", "ai_notice": NOTICE},
     )
     assert receipt.status_code == 200
+    staff_data = {
+        **contact,
+        "email": "second@example.com",
+        "source": "Referral",
+        "ai_screening": "yes",
+        "extraction_receipt": receipt.json()["receipt"],
+    }
+    storage.fail_upload = True
+    assert (
+        client.post(f"{manual}/applications", headers=R, files=files, data=staff_data).status_code
+        == 503
+    )
+    storage.fail_upload = False
+    with client.app.state.session_factory() as db:
+        assert db.get(ExtractionReceipt, digest(staff_data["extraction_receipt"])) is not None
     saved = client.post(
         f"{manual}/applications",
         headers=R,
         files=files,
-        data={
-            **contact,
-            "email": "second@example.com",
-            "source": "Referral",
-            "ai_screening": "yes",
-            "extraction_receipt": receipt.json()["receipt"],
-        },
+        data=staff_data,
     )
     assert saved.status_code == 201
     with client.app.state.session_factory() as db:
@@ -163,7 +176,7 @@ def test_extraction_denials_make_no_model_calls(pilot):
 
 @pytest.mark.parametrize("mismatch", ["job", "staff", "file", "expired", "consumed"])
 def test_extraction_receipt_cannot_attach_to_a_different_intake(pilot, mismatch):
-    client, _, _ = pilot
+    client, _, storage = pilot
     job = make_job(client)
     original_job = make_job(client) if mismatch == "job" else job
     contents = pdf()
@@ -199,8 +212,59 @@ def test_extraction_receipt_cannot_attach_to_a_different_intake(pilot, mismatch)
     if mismatch == "consumed":
         submit("receipt-first@example.com")
     submit("receipt-next@example.com")
-    with client.app.state.session_factory() as db:
+    with client.app.state.session_factory.begin() as db:
         assert len(db.scalars(select(ResumeQualifications)).all()) == int(mismatch == "consumed")
+        if mismatch == "expired":
+            assert db.get(ExtractionReceipt, digest(token)) is not None
+            purge_receipts(db)
+            assert db.get(ExtractionReceipt, digest(token)) is None
+    assert contents in storage.documents.values()
+
+
+def test_extraction_quota_uses_the_peer_despite_spoofed_forwarding(pilot):
+    client, _, _ = pilot
+    job = make_job(client)
+    settings = client.app.state.settings
+    settings.screening_synthetic_organization_id = client.get("/api/me", headers=R).json()[
+        "organization"
+    ]["id"]
+    settings.openrouter_key = SecretStr("synthetic")
+    calls = []
+
+    def post(url, **kwargs):
+        calls.append(kwargs["json"]["model"])
+        fields = dict(
+            name=None,
+            email=None,
+            phone=None,
+            skills=[],
+            experience=[],
+            education=[],
+            certifications=[],
+        )
+        return httpx.Response(
+            200,
+            request=httpx.Request("POST", url),
+            json={
+                "model": NEMOTRON_FREE,
+                "choices": [{"message": {"content": json.dumps(fields)}}],
+            },
+        )
+
+    client.app.state.openrouter = OpenRouter(settings, post)
+    document = Document()
+    document.add_paragraph("Skills: SQL")
+    output = BytesIO()
+    document.save(output)
+    for index in range(5):
+        reply = client.post(
+            f"/api/public/jobs/{job['public_id']}/resume-extraction",
+            headers={"X-Forwarded-For": f"192.0.2.{index + 1}"},
+            data={"ai_autofill": "yes", "ai_notice": NOTICE},
+            files={"resume": ("resume.docx", output.getvalue())},
+        )
+        assert reply.status_code == (200 if index < 4 else 429)
+    assert calls == [NEMOTRON_FREE] * 4
 
 
 @pytest.mark.parametrize("upstream_status", [429, 503])

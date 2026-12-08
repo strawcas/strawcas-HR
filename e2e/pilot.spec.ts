@@ -413,14 +413,18 @@ test('public autofill preserves edits and allows manual submission', async ({
   expect(created.status()).toBe(201)
   const job = await created.json()
   expect(
-    (await request.post(`/api/jobs/${job.id}/publication/publish`, {
-      headers: headers('recruiter@example.com'),
-    })).status(),
+    (
+      await request.post(`/api/jobs/${job.id}/publication/publish`, {
+        headers: headers('recruiter@example.com'),
+      })
+    ).status(),
   ).toBe(200)
   const resume = await request.get('/api/test/screening/resume/pdf')
   expect(resume.ok()).toBe(true)
   await page.goto(`/apply/${job.public_id}`)
-  await expect(page.getByText(/Autofill and AI screening are optional/)).toBeVisible()
+  await expect(
+    page.getByText(/Autofill and AI screening are optional/),
+  ).toBeVisible()
   await page.getByLabel('Full name').fill('Corrected Autofill Applicant')
   await page.getByLabel('Phone number').fill('5550100')
   await page.getByLabel('Résumé').setInputFiles({
@@ -429,81 +433,223 @@ test('public autofill preserves edits and allows manual submission', async ({
     buffer: await resume.body(),
   })
   await page.getByRole('button', { name: 'Use AI autofill' }).click()
-  await expect(page.getByLabel('Email address')).toHaveValue('browser-screening@example.com')
-  await expect(page.getByLabel('Full name')).toHaveValue('Corrected Autofill Applicant')
-  await expect(page.getByRole('checkbox', { name: /Allow AI to assess/ })).not.toBeChecked()
-  await page.getByRole('button', { name: 'Submit application' }).click()
-  await expect(page.getByText(/Your application has been received/)).toBeVisible()
-  const applicants = await request.get('/api/applications?search=Corrected%20Autofill', {
-    headers: headers('recruiter@example.com'),
+  await expect(page.getByLabel('Email address')).toHaveValue(
+    'browser-screening@example.com',
+  )
+  await expect(page.getByLabel('Full name')).toHaveValue(
+    'Corrected Autofill Applicant',
+  )
+  const extractionPath = `**/api/public/jobs/${job.public_id}/resume-extraction`
+  let releaseResponse: (() => void) | undefined
+  const delayed = new Promise<void>((resolve) => {
+    releaseResponse = resolve
   })
+  await page.route(
+    extractionPath,
+    async (route) => {
+      await delayed
+      await route.fulfill({
+        json: {
+          name: 'Old Resume Name',
+          email: 'old@example.com',
+          phone: '5550199',
+          receipt: 'old-receipt',
+        },
+      })
+    },
+    { times: 1 },
+  )
+  const autofill = page.getByRole('button', { name: 'Use AI autofill' })
+  await autofill.click()
+  await expect(page.getByText(/Reading the résumé/)).toBeVisible()
+  const replacement = await request.get('/api/test/screening/resume/docx')
+  expect(replacement.ok()).toBe(true)
+  await page.getByLabel('Résumé').setInputFiles({
+    name: 'replacement.docx',
+    mimeType:
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    buffer: await replacement.body(),
+  })
+  releaseResponse?.()
+  await expect(autofill).toBeEnabled()
+  await expect(page.getByLabel('Email address')).toHaveValue('')
+  await expect(page.getByLabel('Full name')).toHaveValue(
+    'Corrected Autofill Applicant',
+  )
+  await expect(page.locator('input[name=extraction_receipt]')).toHaveValue('')
+  await page.route(
+    extractionPath,
+    (route) =>
+      route.fulfill({
+        status: 429,
+        json: { detail: 'AI is busy. You can continue manually.' },
+      }),
+    { times: 1 },
+  )
+  await autofill.click()
+  await expect(
+    page.getByText('AI is busy. You can continue manually.'),
+  ).toBeVisible()
+  await page.getByLabel('Email address').fill('manual-screening@example.com')
+  await expect(
+    page.getByRole('checkbox', { name: /Allow AI to assess/ }),
+  ).not.toBeChecked()
+  await page.getByRole('button', { name: 'Submit application' }).click()
+  await expect(
+    page.getByText(/Your application has been received/),
+  ).toBeVisible()
+  const applicants = await request.get(
+    '/api/applications?search=Corrected%20Autofill',
+    {
+      headers: headers('recruiter@example.com'),
+    },
+  )
   const [saved] = await applicants.json()
   await signIn(page, 'recruiter@example.com')
   await page.goto(`/applicants/${saved.id}`)
-  await expect(page.getByText(/The applicant declined AI screening/)).toBeVisible()
+  await expect(
+    page.getByText(/The applicant declined AI screening/),
+  ).toBeVisible()
   await page.getByRole('link', { name: 'Agent Activity' }).click()
-  await expect(page.getByRole('heading', { name: 'Agent Activity' })).toBeVisible()
+  await expect(
+    page.getByRole('heading', { name: 'Agent Activity' }),
+  ).toBeVisible()
 })
 
-test('staff screens an existing applicant and retries from Agent Activity', async ({ page, request }) => {
+test('staff screens an existing applicant and retries from Agent Activity', async ({
+  page,
+  request,
+}) => {
   const staff = headers('recruiter@example.com')
   const created = await request.post('/api/jobs', {
     headers: staff,
-    data: { ...jobFields, title: 'Screening workflow opening', qualifications: 'SQL experience' },
+    data: {
+      ...jobFields,
+      title: 'Screening workflow opening',
+      qualifications: 'SQL experience',
+    },
   })
   expect(created.status()).toBe(201)
   const job = await created.json()
-  expect((await request.post(`/api/jobs/${job.id}/publication/publish`, { headers: staff })).ok()).toBe(true)
+  expect(
+    (
+      await request.post(`/api/jobs/${job.id}/publication/publish`, {
+        headers: staff,
+      })
+    ).ok(),
+  ).toBe(true)
 
   await signIn(page, 'recruiter@example.com')
   await page.goto('/applicants?register=1')
-  await page.getByRole('combobox', { name: 'Job', exact: true }).first().selectOption(job.id)
+  await page
+    .getByRole('combobox', { name: 'Job', exact: true })
+    .first()
+    .selectOption(job.id)
   await page.getByLabel('Application source').selectOption('Referral')
   const resume = await request.get('/api/test/screening/resume/docx')
   expect(resume.ok()).toBe(true)
   await page.getByLabel('Résumé').setInputFiles({
     name: 'screening.docx',
-    mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    mimeType:
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     buffer: await resume.body(),
   })
   const autofill = page.getByRole('button', { name: 'Use AI autofill' })
   await expect(autofill).toBeDisabled()
   await page.getByLabel('The applicant agreed to AI autofill.').check()
+  await page.route(
+    `**/api/jobs/${job.id}/resume-extraction`,
+    (route) =>
+      route.fulfill({
+        status: 429,
+        json: { detail: 'AI is busy. You can continue manually.' },
+      }),
+    { times: 1 },
+  )
   await autofill.click()
-  await expect(page.getByLabel('Full name')).toHaveValue('Browser Screening Candidate')
+  await expect(
+    page.getByText('AI is busy. You can continue manually.'),
+  ).toBeVisible()
+  await expect(page.getByLabel('Full name')).toBeEditable()
+  await autofill.click()
+  await expect(page.getByLabel('Full name')).toHaveValue(
+    'Browser Screening Candidate',
+  )
   await page.getByLabel('Phone number').fill('5550100')
   await page.getByRole('button', { name: 'Save applicant' }).click()
-  await expect(page.getByText(/The applicant declined AI screening/)).toBeVisible()
+  await expect(
+    page.getByText(/The applicant declined AI screening/),
+  ).toBeVisible()
   const profile = page.url()
-  const confirm = page.getByRole('button', { name: 'Confirm the applicant opted into AI screening' })
+  const confirm = page.getByRole('button', {
+    name: 'Confirm the applicant opted into AI screening',
+  })
   await confirm.click()
   await page.getByRole('button', { name: 'Start screening' }).click()
   await expect(page.getByText('pending', { exact: true }).first()).toBeVisible()
-  await page.getByRole('button', { name: 'Record that the applicant declined' }).click()
-  await expect(page.getByText(/The applicant declined AI screening/)).toBeVisible()
+  await page
+    .getByRole('button', { name: 'Record that the applicant declined' })
+    .click()
+  await expect(
+    page.getByText(/The applicant declined AI screening/),
+  ).toBeVisible()
   expect((await request.post('/api/test/screening/process')).ok()).toBe(true)
-  await expect(page.getByText('failed', { exact: true }).first()).toBeVisible({ timeout: 8000 })
+  await expect(page.getByText('failed', { exact: true }).first()).toBeVisible({
+    timeout: 8000,
+  })
   await confirm.click()
-  await expect(page.getByRole('button', { name: 'Retry screening' })).toBeVisible()
+  await expect(
+    page.getByRole('button', { name: 'Retry screening' }),
+  ).toBeVisible()
   await page.getByRole('link', { name: 'Agent Activity' }).click()
-  const activity = page.getByRole('row', { name: /Browser Screening Candidate.*failed/ })
-  await expect(activity.getByText(/has not opted into AI screening/)).toBeVisible()
-  await activity.getByRole('button', { name: 'Retry' }).click()
-  await expect(page.getByRole('row', { name: /Browser Screening Candidate.*pending/ })).toBeVisible()
+  const activity = page.getByRole('row', {
+    name: /Browser Screening Candidate.*failed/,
+  })
+  await expect(
+    activity.getByText(/has not opted into AI screening/),
+  ).toBeVisible()
+  const retry = activity.getByRole('button', { name: 'Retry' })
+  await retry.focus()
+  await expect(retry).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(
+    page.getByRole('row', { name: /Browser Screening Candidate.*pending/ }),
+  ).toBeVisible()
   expect((await request.post('/api/test/screening/process')).ok()).toBe(true)
-  const completed = page.getByRole('row', { name: /Browser Screening Candidate.*completed/ })
-  await expect(completed.getByText('150 in / 60 out')).toBeVisible({ timeout: 8000 })
-  await expect(completed.getByText('nvidia/nemotron-3.5-super-vl:free')).toBeVisible()
+  const completed = page.getByRole('row', {
+    name: /Browser Screening Candidate.*completed/,
+  })
+  await expect(completed.getByText('150 in / 60 out')).toBeVisible({
+    timeout: 8000,
+  })
+  await expect(
+    completed.getByText('nvidia/nemotron-3.5-super-vl:free'),
+  ).toBeVisible()
   await expect(completed.getByText('USD 0.0000')).toBeVisible()
-  await completed.getByRole('link', { name: 'Browser Screening Candidate' }).click()
+  await expect(completed.getByText('Screening workflow opening')).toBeVisible()
+  await expect(completed.locator('time')).toHaveCount(2)
+  await expect(completed.getByText(/^\d+\.\ds$/)).toBeVisible()
+  await completed
+    .getByRole('link', { name: 'Browser Screening Candidate' })
+    .click()
   await expect(page).toHaveURL(profile)
-  await expect(page.getByRole('heading', { name: 'Résumé-derived qualifications' })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'AI-generated assessment' })).toBeVisible()
-  await expect(page.getByText('Skills: SQL', { exact: true }).first()).toBeVisible()
+  await expect(
+    page.getByRole('heading', { name: 'Résumé-derived qualifications' }),
+  ).toBeVisible()
+  await expect(
+    page.getByRole('heading', { name: 'AI-generated assessment' }),
+  ).toBeVisible()
+  await expect(
+    page.getByText('Skills: SQL', { exact: true }).first(),
+  ).toBeVisible()
 
   const revised = await request.put(`/api/jobs/${job.id}`, {
     headers: staff,
-    data: { ...jobFields, title: job.title, qualifications: 'Python experience' },
+    data: {
+      ...jobFields,
+      title: job.title,
+      qualifications: 'Python experience',
+    },
   })
   expect(revised.ok()).toBe(true)
   await page.reload()
@@ -511,12 +657,74 @@ test('staff screens an existing applicant and retries from Agent Activity', asyn
   await page.getByRole('button', { name: 'Repeat screening' }).click()
   await expect(page.getByText('pending', { exact: true }).first()).toBeVisible()
   expect((await request.post('/api/test/screening/process')).ok()).toBe(true)
-  await expect(page.getByText(/This assessment is outdated/)).toBeHidden({ timeout: 8000 })
-  await expect(page.getByText('Insufficient evidence', { exact: true }).first()).toBeVisible()
-  await expect(page.locator('details').filter({ hasText: 'completed' })).toHaveCount(2)
+  await expect(page.getByText(/This assessment is outdated/)).toBeHidden({
+    timeout: 8000,
+  })
+  await expect(
+    page.getByText('Insufficient evidence', { exact: true }).first(),
+  ).toBeVisible()
+  await expect(
+    page.locator('details').filter({ hasText: 'completed' }),
+  ).toHaveCount(2)
 
   await page.setViewportSize({ width: 390, height: 844 })
   await page.getByRole('link', { name: 'Agent Activity' }).click()
-  await expect(page.getByRole('region', { name: 'Screening executions' })).toBeVisible()
-  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  await expect(
+    page.getByRole('region', { name: 'Screening executions' }),
+  ).toBeVisible()
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+    .toBeLessThanOrEqual(390)
+})
+
+test('Agent Activity displays the retry time and handles unavailable metrics', async ({
+  page,
+}) => {
+  await signIn(page, 'recruiter@example.com')
+  const activityRoute = '**/api/screening/executions?*'
+  const retryAt = '2026-12-08T05:00:00Z'
+  let delayed = false
+  await page.route(activityRoute, (route) =>
+    route.fulfill({
+      json: delayed
+        ? [
+            {
+              id: 'pending',
+              application_id: 'example',
+              application_name: 'Synthetic queued applicant',
+              job_title: 'Reporting Analyst',
+              status: 'pending',
+              error: 'Waiting for free model capacity.',
+              available_at: retryAt,
+              started_at: null,
+              finished_at: null,
+              active_ms: 0,
+              retryable: false,
+              model_used: null,
+              configuration: { model: 'Nemotron Free' },
+              input_tokens: null,
+              output_tokens: null,
+              cost: null,
+            },
+          ]
+        : [],
+    }),
+  )
+  await page.getByRole('link', { name: 'Agent Activity' }).click()
+  await expect(
+    page.getByText('No screening executions on this page.'),
+  ).toBeVisible()
+  delayed = true
+  await page.reload()
+  const row = page.getByRole('row', { name: /Synthetic queued applicant/ })
+  await expect(row.getByText('Waiting for free model capacity.')).toBeVisible()
+  await expect(row.locator('time')).toHaveAttribute('datetime', retryAt)
+  await expect(row.getByText('—', { exact: true })).toHaveCount(5)
+  const table = page.getByRole('region', { name: 'Screening executions' })
+  await table.focus()
+  await expect(table).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(
+    row.getByRole('link', { name: 'Synthetic queued applicant' }),
+  ).toBeFocused()
 })

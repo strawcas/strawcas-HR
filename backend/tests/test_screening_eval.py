@@ -152,6 +152,57 @@ def test_jev_validation_waits_for_human_labels(tmp_path, monkeypatch, judge_sett
         screening_eval.run_judge(judge_settings, Namespace(compatibility=False), tmp_path, {}, [])
 
 
+def test_jev_no_cap_blocks_before_catalog_lookup(tmp_path, monkeypatch, judge_settings):
+    judge_settings.screening_eval_budget_usd = "0"
+    monkeypatch.setattr(
+        screening_eval, "resolve_judge_model", lambda *_: pytest.fail("Unexpected model lookup")
+    )
+    with pytest.raises(Problem, match="explicit Jev budget"):
+        screening_eval.run_judge(judge_settings, Namespace(compatibility=True), tmp_path, {}, [])
+
+
+def test_jev_exhausted_local_cap_blocks_the_post(tmp_path, monkeypatch, judge_settings):
+    info = httpx.Response(
+        200,
+        request=httpx.Request("GET", "https://openrouter.ai/api/v1/key"),
+        json={"data": {"limit": 0.1, "limit_remaining": 0.1, "limit_reset": None}},
+    )
+    monkeypatch.setattr(httpx, "get", lambda *_, **__: info)
+    monkeypatch.setattr(
+        screening_eval, "judge_request", lambda **_: pytest.fail("Paid request sent")
+    )
+    cap = dollars("0.10")
+    budget = EvaluationBudget(tmp_path / "budget.sqlite3", cap)
+    budget.settle(budget.reserve(cap), cap)
+    with pytest.raises(Problem, match="exhausted"):
+        screening_eval.judge_scores({}, judge_settings, budget, JEV_SNAPSHOT)
+
+
+def test_jev_timeout_persists_reservation_and_blocks_resend(tmp_path, monkeypatch, judge_settings):
+    info = httpx.Response(
+        200,
+        request=httpx.Request("GET", "https://openrouter.ai/api/v1/key"),
+        json={"data": {"limit": 0.1, "limit_remaining": 0.1, "limit_reset": None}},
+    )
+    monkeypatch.setattr(httpx, "get", lambda *_, **__: info)
+    calls = []
+
+    def timeout(**request):
+        calls.append(request["model"])
+        raise httpx.ReadTimeout("Synthetic timeout")
+
+    monkeypatch.setattr(screening_eval, "judge_request", timeout)
+    path = tmp_path / "judge_budget.sqlite3"
+    cap = dollars("0.10")
+    with pytest.raises(httpx.ReadTimeout):
+        screening_eval.judge_scores({}, judge_settings, EvaluationBudget(path, cap), JEV_SNAPSHOT)
+    resumed = EvaluationBudget(path, cap)
+    assert resumed.totals()["billed"] == "0" and Decimal(resumed.totals()["reserved"]) > 0
+    with pytest.raises(Problem, match="Reconcile"):
+        screening_eval.judge_scores({}, judge_settings, resumed, JEV_SNAPSHOT)
+    assert calls == [JEV_SNAPSHOT.slug]
+
+
 def test_interview_threshold_includes_failed_and_pending_cases(
     tmp_path, monkeypatch, judge_settings
 ):

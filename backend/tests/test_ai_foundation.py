@@ -17,7 +17,7 @@ from backend.resumes import MAX_RESUME_BYTES, Resume, validate_resume
 from docx import Document
 from pydantic import SecretStr
 from pypdf import PdfWriter
-from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject, NumberObject
 from sqlalchemy.orm import sessionmaker
 
 from backend import ai_quota
@@ -132,6 +132,36 @@ def test_parser_rejects_oversized_and_expanded_documents():
         archive.writestr("word/document.xml", b" " * (32 * 1024 * 1024 + 1))
     with pytest.raises(Problem, match="valid PDF or DOCX"):
         validate_resume("resume.docx", output.getvalue())
+
+
+def test_image_only_pdf_is_accepted_for_manual_intake():
+    writer = PdfWriter()
+    page = writer.add_blank_page(100, 100)
+    image = DecodedStreamObject()
+    image.set_data(b"\xff")
+    image.update(
+        {
+            NameObject("/Type"): NameObject("/XObject"),
+            NameObject("/Subtype"): NameObject("/Image"),
+            NameObject("/Width"): NumberObject(1),
+            NameObject("/Height"): NumberObject(1),
+            NameObject("/ColorSpace"): NameObject("/DeviceGray"),
+            NameObject("/BitsPerComponent"): NumberObject(8),
+        }
+    )
+    page[NameObject("/Resources")] = DictionaryObject(
+        {
+            NameObject("/XObject"): DictionaryObject({NameObject("/Scan"): image}),
+        }
+    )
+    stream = DecodedStreamObject()
+    stream.set_data(b"q 100 0 0 100 0 0 cm /Scan Do Q")
+    page[NameObject("/Contents")] = stream
+    output = BytesIO()
+    writer.write(output)
+    scanned = validate_resume("scanned.pdf", output.getvalue())
+    with pytest.raises(Problem, match="no readable résumé text"):
+        extract_text(scanned)
 
 
 def test_quota_backs_off_with_jitter_and_resets_after_success(monkeypatch):
