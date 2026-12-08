@@ -1,4 +1,6 @@
 from collections.abc import Callable
+from dataclasses import dataclass
+from decimal import Decimal
 
 import httpx
 from pydantic import BaseModel, Field, ValidationError
@@ -7,6 +9,7 @@ from backend.errors import Problem
 from backend.openrouter import ROOT, Post, RateLimited, retry_delay
 
 URL = f"{ROOT}/alpha/decisions"
+PROVIDER = "typesafe"
 RUBRIC = {
     "relevance": {
         "type": "score",
@@ -59,6 +62,30 @@ class Decision(BaseModel):
         return {name: answer.score + 1 for name, answer in self.answers.items()}
 
 
+@dataclass(frozen=True)
+class JudgeModel:
+    slug: str
+    input_price: Decimal
+
+
+def resolve_judge_model(model: str, key: str) -> JudgeModel:
+    response = httpx.get(
+        f"{ROOT}/v1/models",
+        params={"output_modalities": "decisions"},
+        headers={"Authorization": f"Bearer {key}"},
+        timeout=15,
+    )
+    response.raise_for_status()
+    for row in response.json()["data"]:
+        slug = row.get("canonical_slug")
+        if not slug or model not in (row["id"], slug):
+            continue
+        price = Decimal(row["pricing"]["prompt"])
+        if price.is_finite() and price > 0 and Decimal(row["pricing"]["completion"]) == 0:
+            return JudgeModel(slug, price)
+    raise Problem(409, "Could not verify the configured Jev model and price.")
+
+
 def judge_request(
     *,
     model: str,
@@ -74,7 +101,7 @@ def judge_request(
             "model": model,
             "state": state,
             "questions": RUBRIC,
-            "provider": {"only": ["typesafe"], "allow_fallbacks": False},
+            "provider": {"only": [PROVIDER], "allow_fallbacks": False},
         },
         timeout=20,
     )
@@ -90,4 +117,6 @@ def judge_request(
         result.scores()
     except (ValidationError, ValueError):
         raise Problem(503, "OpenRouter returned invalid judge scores.") from None
+    if result.model != model or (result.provider or "").casefold() != PROVIDER:
+        raise Problem(409, "OpenRouter returned a different Jev model or provider.")
     return result

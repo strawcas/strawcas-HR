@@ -52,6 +52,18 @@ class EvaluationBudget:
             assert result.lastrowid is not None
             return result.lastrowid
 
+    def pin_model(self, slug: str) -> None:
+        with self._transaction() as db:
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS judge_model (id INTEGER PRIMARY KEY, slug TEXT NOT NULL)"
+            )
+            db.execute("INSERT OR IGNORE INTO judge_model VALUES (1, ?)", (slug,))
+            saved = db.execute("SELECT slug FROM judge_model WHERE id = 1").fetchone()[0]
+            if saved != slug:
+                raise Problem(
+                    409, "The resolved Jev model differs from this evaluation's saved model."
+                )
+
     @staticmethod
     def _usage(db: sqlite3.Connection) -> tuple[int, int]:
         return tuple(

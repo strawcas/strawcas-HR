@@ -2,7 +2,6 @@ import argparse
 import hashlib
 import json
 from collections import Counter
-from decimal import Decimal
 from math import ceil
 from pathlib import Path
 from time import monotonic, sleep
@@ -20,7 +19,7 @@ from backend.application_models import Application, Source
 from backend.applications import Intake, register
 from backend.config import Settings
 from backend.db import Base, engine_for
-from backend.decisions import RUBRIC, DecisionsUsage, judge_request
+from backend.decisions import RUBRIC, DecisionsUsage, JudgeModel, judge_request, resolve_judge_model
 from backend.documents import current_document, object_key
 from backend.errors import Problem
 from backend.eval_budget import EvaluationBudget, dollars
@@ -282,30 +281,14 @@ def eval_case(case: EvalCase, worker: Worker, quota: Quota, row: dict) -> None:
         )
 
 
-def judge_price(model: str, key: str) -> Decimal:
-    response = httpx.get(
-        f"{ROOT}/v1/models",
-        params={"output_modalities": "decisions"},
-        headers={"Authorization": f"Bearer {key}"},
-        timeout=15,
-    )
-    response.raise_for_status()
-    for row in response.json()["data"]:
-        if row["id"] == model and Decimal(row["pricing"]["completion"]) == 0:
-            price = Decimal(row["pricing"]["prompt"])
-            if price > 0:
-                return price
-    raise Problem(409, "Could not verify the configured Jev price.")
-
-
 def judge_scores(
-    state: dict, settings: Settings, budget: EvaluationBudget, price: Decimal
+    state: dict, settings: Settings, budget: EvaluationBudget, model: JudgeModel
 ) -> dict[str, float]:
     body = json.dumps({"state": state, "questions": RUBRIC}).encode()
     if len(body) > 8000:
         raise Problem(409, "The evaluation case exceeds the paid request size budget.")
     key = settings.openrouter_eval_key.get_secret_value()
-    amount = dollars(price * (len(body) * len(RUBRIC) + 4096))
+    amount = dollars(model.input_price * (len(body) * len(RUBRIC) + 4096))
     key_info = httpx.get(f"{ROOT}/v1/key", headers={"Authorization": f"Bearer {key}"}, timeout=10)
     key_info.raise_for_status()
     info = key_info.json()["data"]
@@ -334,18 +317,11 @@ def judge_scores(
         billed = True
 
     try:
-        decision = judge_request(
-            model=settings.openrouter_judge_model, key=key, state=state, on_usage=account
-        )
+        decision = judge_request(model=model.slug, key=key, state=state, on_usage=account)
     except Problem as error:
         if billed and error.status == 503:
             return {}
         raise
-    if (
-        decision.model != settings.openrouter_judge_model
-        or (decision.provider or "").casefold() != "typesafe"
-    ):
-        raise Problem(409, "OpenRouter returned a different Jev model or provider.")
     return decision.scores()
 
 
@@ -383,21 +359,22 @@ def run_judge(
     key = settings.openrouter_eval_key.get_secret_value()
     if not cap or not key or key == settings.openrouter_key.get_secret_value():
         raise Problem(409, "An explicit Jev budget and dedicated evaluation key are required.")
-    price = judge_price(settings.openrouter_judge_model, key)
+    model = resolve_judge_model(settings.openrouter_judge_model, key)
     budget = EvaluationBudget(folder / "judge_budget.sqlite3", cap)
+    budget.pin_model(model.slug)
     scores_file = folder / "judge_scores.json"
     scores = load_json(scores_file) if scores_file.exists() else {}
 
     def cached(kind: str, state: dict[str, object]) -> dict[str, float]:
         signature = hashlib.sha256(
             json.dumps(
-                {"state": state, "rubric": RUBRIC, "model": settings.openrouter_judge_model},
+                {"state": state, "rubric": RUBRIC, "model": model.slug},
                 sort_keys=True,
             ).encode()
         ).hexdigest()
         cache_key = f"{kind}:{signature}"
         if cache_key not in scores:
-            scores[cache_key] = judge_scores(state, settings, budget, price)
+            scores[cache_key] = judge_scores(state, settings, budget, model)
             save_json(scores_file, scores)
         return scores[cache_key]
 
@@ -410,7 +387,11 @@ def run_judge(
         smoke_scores = cached("compatibility", smoke)
         if smoke_scores.keys() != RUBRIC.keys():
             raise Problem(409, "Jev did not return both typed compatibility answers.")
-        return {"compatibility": smoke_scores, "budget_usd": budget.totals()}
+        return {
+            "judge_model": model.slug,
+            "compatibility": smoke_scores,
+            "budget_usd": budget.totals(),
+        }
     holdout = [Holdout.model_validate(row) for row in load_json(DATA / "jev_holdout.json")]
     if len(holdout) < 30 or any(
         case.labels is None
@@ -438,6 +419,7 @@ def run_judge(
     holdout_answers = {case.id: cached("holdout", case.state) for case in holdout}
     validation = agreement(holdout, holdout_answers)
     report: dict[str, object] = {
+        "judge_model": model.slug,
         "holdout": validation,
         "holdout_valid_cases": sum(
             answers.keys() == RUBRIC.keys() for answers in holdout_answers.values()

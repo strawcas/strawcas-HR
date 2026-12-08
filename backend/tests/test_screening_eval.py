@@ -4,7 +4,8 @@ from pathlib import Path
 
 import httpx
 import pytest
-from backend.config import Settings
+from backend.config import JEV, Settings
+from backend.decisions import JudgeModel, judge_request
 from backend.errors import Problem
 from backend.eval_budget import EvaluationBudget, dollars
 from backend.eval_fixtures import EvalCase, make_resume
@@ -15,6 +16,7 @@ from pydantic import SecretStr
 from backend import screening_eval
 
 DATA = Path("data/evals")
+JEV_SNAPSHOT = JudgeModel("typesafe/jev-1.14-20261014", Decimal("0.000000042"))
 
 
 def test_eval_checkpoint_retries_a_transient_windows_lock(tmp_path, monkeypatch):
@@ -39,13 +41,13 @@ def judge_settings(monkeypatch):
     settings = Settings.isolated()
     settings.screening_eval_budget_usd = "0.10"
     settings.openrouter_eval_key = SecretStr("test-evaluation-key")
-    monkeypatch.setattr(screening_eval, "judge_price", lambda *_: Decimal("0.001"))
+    monkeypatch.setattr(screening_eval, "resolve_judge_model", lambda *_: JEV_SNAPSHOT)
     return settings
 
 
 @pytest.mark.parametrize(
     ("reset", "remaining", "message"),
-    [("daily", 0.1, "non-resetting"), (None, 0.001, "remaining budget")],
+    [("daily", 0.1, "non-resetting"), (None, 0.000001, "remaining budget")],
 )
 def test_jev_refuses_an_unusable_provider_cap(
     tmp_path, monkeypatch, judge_settings, reset, remaining, message
@@ -61,8 +63,73 @@ def test_jev_refuses_an_unusable_provider_cap(
     )
     budget = EvaluationBudget(tmp_path / "budget.sqlite3", dollars("0.10"))
     with pytest.raises(Problem, match=message):
-        screening_eval.judge_scores({}, judge_settings, budget, Decimal("0.000001"))
+        screening_eval.judge_scores({}, judge_settings, budget, JEV_SNAPSHOT)
     assert budget.totals()["reserved"] == "0"
+
+
+@pytest.mark.parametrize(
+    ("served_model", "provider", "matches"),
+    [
+        (JEV_SNAPSHOT.slug, "TypeSafe", True),
+        (JEV, "TypeSafe", False),
+        (JEV_SNAPSHOT.slug, "Other", False),
+    ],
+)
+def test_jev_compatibility_pins_catalog_snapshot(
+    tmp_path, monkeypatch, served_model, provider, matches
+):
+    settings = Settings.isolated()
+    settings.screening_eval_budget_usd = "0.10"
+    settings.openrouter_eval_key = SecretStr("test-evaluation-key")
+
+    def get(url, **kwargs):
+        if url.endswith("/models"):
+            assert kwargs["params"] == {"output_modalities": "decisions"}
+            data = [
+                {
+                    "id": JEV,
+                    "canonical_slug": JEV_SNAPSHOT.slug,
+                    "pricing": {"prompt": str(JEV_SNAPSHOT.input_price), "completion": "0"},
+                }
+            ]
+        else:
+            assert url.endswith("/key")
+            data = {"limit": 0.1, "limit_remaining": 0.1, "limit_reset": None}
+        return httpx.Response(200, json={"data": data}, request=httpx.Request("GET", url))
+
+    def post(url, **kwargs):
+        assert kwargs["json"]["model"] == JEV_SNAPSHOT.slug
+        assert kwargs["json"]["provider"] == {"only": ["typesafe"], "allow_fallbacks": False}
+        return httpx.Response(
+            200,
+            request=httpx.Request("POST", url),
+            json={
+                "model": served_model,
+                "provider": provider,
+                "answers": {
+                    "relevance": {"type": "score", "score": 3.8},
+                    "usefulness": {"type": "score", "score": 3.5},
+                },
+                "usage": {"input_tokens": 500, "output_tokens": 30, "cost": 0.000021},
+            },
+        )
+
+    monkeypatch.setattr(httpx, "get", get)
+    monkeypatch.setattr(
+        screening_eval, "judge_request", lambda **kwargs: judge_request(post=post, **kwargs)
+    )
+    args = Namespace(compatibility=True)
+    if matches:
+        report = screening_eval.run_judge(settings, args, tmp_path, {}, [])
+        assert report["judge_model"] == JEV_SNAPSHOT.slug
+        assert report["compatibility"] == {"relevance": 4.8, "usefulness": 4.5}
+    else:
+        with pytest.raises(Problem, match="different Jev model or provider"):
+            screening_eval.run_judge(settings, args, tmp_path, {}, [])
+        assert not (tmp_path / "judge_scores.json").exists()
+    ledger = EvaluationBudget(tmp_path / "judge_budget.sqlite3", dollars("0.10"))
+    assert ledger.totals()["billed"] == "0.000021"
+    assert ledger.totals()["reserved"] == "0"
 
 
 def test_jev_compatibility_fails_when_a_rubric_answer_is_missing(
@@ -133,6 +200,10 @@ def test_approved_budget_persists_reservations_and_spend(tmp_path):
         "reserved": "0",
         "remaining": "0.085",
     }
+    ledger.pin_model(JEV_SNAPSHOT.slug)
+    reopened.pin_model(JEV_SNAPSHOT.slug)
+    with pytest.raises(Problem, match="differs from this evaluation's saved model"):
+        reopened.pin_model("typesafe/jev-1.14-20261015")
     with pytest.raises(Problem, match="different"):
         EvaluationBudget(path, dollars("0.2"))
     disabled = EvaluationBudget(tmp_path / "disabled.sqlite3", 0)
