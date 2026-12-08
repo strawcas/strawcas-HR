@@ -1,6 +1,7 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime, timedelta
+from random import randint
 
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
@@ -63,6 +64,7 @@ class Quota:
             shared = guard(db)
             if shared.retry_at and shared.retry_at > now:
                 raise RateLimited(1 + int((shared.retry_at - now).total_seconds()))
+            recovering = shared.failures > 0
             db.execute(
                 delete(ModelRequest).where(ModelRequest.requested_at < now - timedelta(days=1))
             )
@@ -106,11 +108,19 @@ class Quota:
             with self.factory.begin() as db:
                 shared = guard(db)
                 shared.failures = min(6, shared.failures + 1)
-                delay = error.retry_after or 2**shared.failures
+                maximum = 2**shared.failures
+                delay = error.retry_after or randint(maximum // 2, maximum)
                 retry_at = utcnow() + timedelta(seconds=delay)
                 if shared.retry_at is None or retry_at > shared.retry_at:
                     shared.retry_at = retry_at
             raise RateLimited(delay) from None
+        else:
+            if recovering:
+                with self.factory.begin() as db:
+                    shared = guard(db)
+                    if shared.retry_at is not None and shared.retry_at <= now:
+                        shared.failures = 0
+                        shared.retry_at = None
         finally:
             with self.factory.begin() as db:
                 db.execute(

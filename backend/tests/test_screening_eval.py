@@ -141,6 +141,17 @@ def test_jev_compatibility_fails_when_a_rubric_answer_is_missing(
         screening_eval.run_judge(judge_settings, Namespace(compatibility=True), tmp_path, {}, [])
 
 
+def test_jev_validation_waits_for_human_labels(tmp_path, monkeypatch, judge_settings):
+    monkeypatch.setattr(
+        screening_eval, "load_json", lambda _: [{"id": "pending", "state": {}, "labels": None}]
+    )
+    monkeypatch.setattr(
+        screening_eval, "judge_scores", lambda *_: pytest.fail("Paid judge request sent")
+    )
+    with pytest.raises(Problem, match="awaiting human rubric labels"):
+        screening_eval.run_judge(judge_settings, Namespace(compatibility=False), tmp_path, {}, [])
+
+
 def test_interview_threshold_includes_failed_and_pending_cases(
     tmp_path, monkeypatch, judge_settings
 ):
@@ -250,6 +261,10 @@ def test_fixture_formats_and_deterministic_scores():
                 "report": report,
                 "active_seconds": 2.5,
                 "extraction_seconds": 1.5,
+                "extraction_first_attempt_valid": True,
+                "screening_first_attempt_valid": False,
+                "extraction_usage": {"input_tokens": 12, "output_tokens": 6, "cost": 0},
+                "queue_seconds": 4.0,
             }
         },
     )
@@ -261,6 +276,14 @@ def test_fixture_formats_and_deterministic_scores():
         == 1.0
     )
     assert measures["screening_p95_active_seconds"] == 2.5
+    assert measures["screening_p95_queue_seconds"] == 4.0
+    assert measures["first_attempt_validity"] == {
+        "extraction_recorded": 1,
+        "extraction_valid": 1,
+        "screening_recorded": 1,
+        "screening_valid": 0,
+    }
+    assert measures["extraction_usage"] == {"input_tokens": 12, "output_tokens": 6, "cost": 0}
 
 
 def test_qualification_f1_penalizes_missing_and_unexpected_evidence():

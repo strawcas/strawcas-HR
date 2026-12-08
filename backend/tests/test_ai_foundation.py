@@ -1,22 +1,26 @@
+from datetime import timedelta
 from io import BytesIO
+from zipfile import ZIP_DEFLATED, ZipFile
 
 import httpx
 import pytest
 from backend.ai_quota import Quota
 from backend.ai_telemetry import Measurement, recorder
 from backend.config import NEMOTRON_FREE, Settings
-from backend.db import Base, engine_for
+from backend.db import Base, engine_for, utcnow
 from backend.decisions import judge_request
 from backend.errors import Problem
 from backend.extraction import Extraction, Fact, Qualifications, extract, validate_sources
 from backend.openrouter import OpenRouter, RateLimited, retry_delay
-from backend.resume_text import extract_text
-from backend.resumes import Resume, validate_resume
+from backend.resume_text import MAX_DECODED, extract_text
+from backend.resumes import MAX_RESUME_BYTES, Resume, validate_resume
 from docx import Document
 from pydantic import SecretStr
 from pypdf import PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 from sqlalchemy.orm import sessionmaker
+
+from backend import ai_quota
 
 FIELDS = {
     "name": "Casey Example",
@@ -107,6 +111,59 @@ def test_quota_counts_attempts_and_limits_active_requests():
     engine.dispose()
 
 
+def test_parser_rejects_oversized_and_expanded_documents():
+    with pytest.raises(Problem) as too_large:
+        validate_resume("resume.pdf", b" " * (MAX_RESUME_BYTES + 1))
+    assert too_large.value.status == 413
+
+    writer = PdfWriter()
+    page = writer.add_blank_page(100, 100)
+    stream = DecodedStreamObject()
+    stream.set_data(b" " * (MAX_DECODED + 1))
+    page[NameObject("/Contents")] = stream.flate_encode()
+    output = BytesIO()
+    writer.write(output)
+    with pytest.raises(Problem) as expanded:
+        extract_text(validate_resume("resume.pdf", output.getvalue()))
+    assert expanded.value.status == 422
+
+    output = BytesIO()
+    with ZipFile(output, "w", compression=ZIP_DEFLATED) as archive:
+        archive.writestr("word/document.xml", b" " * (32 * 1024 * 1024 + 1))
+    with pytest.raises(Problem, match="valid PDF or DOCX"):
+        validate_resume("resume.docx", output.getvalue())
+
+
+def test_quota_backs_off_with_jitter_and_resets_after_success(monkeypatch):
+    now = utcnow()
+    monkeypatch.setattr(ai_quota, "utcnow", lambda: now)
+    bounds = []
+
+    def jitter(low, high):
+        bounds.append((low, high))
+        return high
+
+    monkeypatch.setattr(ai_quota, "randint", jitter)
+    settings = Settings.isolated()
+    engine = engine_for(settings.database_url)
+    Base.metadata.create_all(engine)
+    quota = Quota(sessionmaker(engine), settings)
+    for delay in (2, 4):
+        with pytest.raises(RateLimited) as failure:
+            with quota.reserve():
+                raise RateLimited()
+        assert failure.value.retry_after == delay
+        now += timedelta(seconds=delay)
+    with quota.reserve():
+        pass
+    with pytest.raises(RateLimited) as failure:
+        with quota.reserve():
+            raise RateLimited()
+    assert failure.value.retry_after == 2
+    assert bounds == [(1, 2), (2, 4), (1, 2)]
+    engine.dispose()
+
+
 def test_extract_and_validate_source():
     settings = Settings.isolated()
     settings.openrouter_key = SecretStr("synthetic-secret")
@@ -162,6 +219,53 @@ def test_free_route_errors():
         router.complete(NEMOTRON_FREE, [], synthetic=True, timeout=1, max_tokens=10)
 
 
+def test_extraction_model_can_change_without_changing_screening_and_times_out_safely():
+    settings = Settings.isolated()
+    settings.openrouter_key = SecretStr("test")
+    settings.openrouter_extraction_model = "example/extraction:free"
+    routed = []
+
+    def post(url, **kwargs):
+        routed.append(kwargs["json"]["model"])
+        raise httpx.ReadTimeout("Synthetic transport error", request=httpx.Request("POST", url))
+
+    with pytest.raises(Problem, match="AI processing is unavailable"):
+        extract(OpenRouter(settings, post), "Skills: SQL", Extraction, synthetic=True)
+    assert routed == ["example/extraction:free"]
+    assert settings.openrouter_screening_model == NEMOTRON_FREE
+
+
+def test_real_route_requires_a_verified_model_provider_and_private_routing():
+    settings = Settings.isolated()
+    settings.openrouter_key = SecretStr("synthetic")
+    requests = []
+
+    def post(_url, **kwargs):
+        requests.append(kwargs["json"])
+        return response({}, 503)
+
+    router = OpenRouter(settings, post)
+    settings.openrouter_verified_screening_model = NEMOTRON_FREE
+    with pytest.raises(Problem, match="applicant data"):
+        router.complete(NEMOTRON_FREE, [], synthetic=False, timeout=1, max_tokens=10)
+    settings.openrouter_verified_provider = settings.openrouter_provider
+    with pytest.raises(Problem, match="applicant data"):
+        router.complete(
+            NEMOTRON_FREE, [], synthetic=False, timeout=1, max_tokens=10, schema=Extraction
+        )
+    assert requests == []
+    with pytest.raises(Problem, match="unavailable"):
+        router.complete(NEMOTRON_FREE, [], synthetic=False, timeout=1, max_tokens=10)
+    assert requests[0]["provider"] == {
+        "only": ["nvidia"],
+        "allow_fallbacks": False,
+        "require_parameters": True,
+        "max_price": {"prompt": 0, "completion": 0, "request": 0},
+        "data_collection": "deny",
+        "zdr": True,
+    }
+
+
 def test_unambiguous_contact_hints_use_only_literal_source_values():
     empty = Extraction(
         name=None, email=None, phone=None, skills=[], experience=[], education=[], certifications=[]
@@ -186,6 +290,44 @@ def test_duration_entry_can_ground_both_a_skill_and_experience():
     validate_sources(result, "Excel: 1 year")
     assert result.skills == [skill]
     assert result.experience == [duration]
+
+
+def test_extraction_preserves_only_explicit_tenure_for_cited_facts():
+    result = Qualifications(
+        skills=[
+            Fact(value="SQL: 3 years", evidence="SQL: 3 years"),
+            Fact(value="Python", evidence="Python — 6 months"),
+            Fact(value="Excel", evidence="Used Excel on reports"),
+        ],
+        experience=[
+            Fact(value="6 months", evidence="Python — 6 months"),
+            Fact(value="Analyst", evidence="Analyst: 2 years"),
+        ],
+        education=[],
+        certifications=[],
+    )
+    validate_sources(
+        result,
+        "SQL: 3 years\nPython — 6 months\nUsed Excel on reports\nAnalyst: 2 years\nGo: 1 year",
+    )
+    assert [fact.value for fact in result.skills] == ["SQL", "Python", "Excel"]
+    assert [fact.value for fact in result.experience] == [
+        "6 months",
+        "Analyst: 2 years",
+        "SQL: 3 years",
+    ]
+
+
+@pytest.mark.parametrize("text", ["Python: 1 year planned for 2027", "No Python: 1 year"])
+def test_partial_quotes_cannot_add_tenure(text):
+    result = Qualifications(
+        skills=[Fact(value="Python", evidence="Python: 1 year")],
+        experience=[],
+        education=[],
+        certifications=[],
+    )
+    validate_sources(result, text)
+    assert result.experience == []
 
 
 def test_decisions_contract():

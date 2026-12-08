@@ -1,12 +1,101 @@
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Literal
 
+import httpx
 import uvicorn
+from fastapi import Response
+from pydantic import SecretStr
+from sqlalchemy import select
 
 from backend.api import create_app
-from backend.config import Settings
+from backend.config import NEMOTRON_FREE, Settings
 from backend.db import Base
+from backend.eval_fixtures import EvalCase, make_resume
 from backend.offline import OfflineAuth, OfflineStorage, demo_staff
+from backend.openrouter import OpenRouter
+from backend.resumes import MIME
+from backend.screening_worker import Worker
+from backend.staff_models import Organization
+
+SQL = "Skills: SQL"
+BROWSER_NAME = "Browser Screening Candidate"
+BROWSER_EMAIL = "browser-screening@example.com"
+
+
+def offline_model(url: str, **kwargs) -> httpx.Response:
+    body = kwargs["json"]
+    if "response_format" in body:
+        fields: dict[str, object] = {
+            "skills": [{"value": "SQL", "evidence": SQL}],
+            "experience": [],
+            "education": [],
+            "certifications": [],
+        }
+        if body["response_format"]["json_schema"]["name"] == "Extraction":
+            fields.update(name=BROWSER_NAME, email=BROWSER_EMAIL, phone=None)
+        message = {"content": json.dumps(fields)}
+    else:
+        name = body["tool_choice"]["function"]["name"]
+        payload: dict[str, object] = {}
+        if name == "submit_assessment":
+            sources = json.loads(body["messages"][-1]["content"])
+            evidence_id = next(
+                key for key, quote in sources["resume"]["evidence"].items() if quote == SQL
+            )
+            citation = {"evidence_ids": [evidence_id]}
+            payload = {
+                "summary": [citation],
+                "experience": [],
+                "skills": [citation],
+                "education_and_certifications": [],
+                "requirements": [
+                    {"requirement_id": key, "outcome": "supported", **citation}
+                    if requirement == "SQL experience"
+                    else {
+                        "requirement_id": key,
+                        "outcome": "insufficient_evidence",
+                        "evidence_ids": [],
+                    }
+                    for key, requirement in sources["job"]["requirements"].items()
+                ],
+                "missing_information": [],
+                "interview_questions": [],
+            }
+        message = {
+            "tool_calls": [
+                {
+                    "id": name,
+                    "type": "function",
+                    "function": {"name": name, "arguments": json.dumps(payload)},
+                }
+            ]
+        }
+    return httpx.Response(
+        200,
+        json={
+            "model": NEMOTRON_FREE,
+            "provider": "NVIDIA",
+            "choices": [{"message": message}],
+            "usage": {"prompt_tokens": 50, "completion_tokens": 20, "cost": 0},
+        },
+        request=httpx.Request("POST", url),
+    )
+
+
+def screening_resume(kind: Literal["pdf", "docx"]) -> Response:
+    case = EvalCase(
+        id="browser-screening",
+        kind=kind,
+        lines=[BROWSER_NAME, BROWSER_EMAIL, SQL],
+        phone=None,
+        qualifications=[],
+        requirements=[],
+        outcomes=[],
+        evidence=[],
+    )
+    return Response(make_resume(case).data, media_type=MIME[kind])
 
 
 def main() -> None:
@@ -14,10 +103,19 @@ def main() -> None:
         settings = Settings.isolated(Path(folder) / "pilot.sqlite3")
         settings.supabase_url = "http://localhost:5181"
         settings.supabase_publishable_key = "sb_publishable_offline"
-        app = create_app(settings, OfflineAuth(), OfflineStorage())
+        settings.openrouter_key = SecretStr("offline-browser-key")
+        router = OpenRouter(settings, offline_model)
+        storage = OfflineStorage()
+        app = create_app(settings, OfflineAuth(), storage, openrouter=router)
         with app.state.session_factory() as db:
             Base.metadata.create_all(db.get_bind())
             demo_staff(db)
+            settings.screening_synthetic_organization_id = db.scalars(
+                select(Organization.id).where(Organization.setup_key == "pilot-test")
+            ).one()
+        worker = Worker(app.state.session_factory, router, storage, app.state.ai_record)
+        app.add_api_route("/api/test/screening/process", worker.process_one, methods=["POST"])
+        app.add_api_route("/api/test/screening/resume/{kind}", screening_resume)
         uvicorn.run(app, host="127.0.0.1", port=8011, access_log=False, proxy_headers=False)
 
 

@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -131,6 +132,120 @@ test('staff autofill confirms opt-in and reports rate limits without disabling e
     (screen.getByRole('textbox', { name: 'Full name' }) as HTMLInputElement)
       .disabled,
   ).toBe(false)
+})
+
+test('replacing a résumé clears untouched suggestions and keeps manual edits', async () => {
+  const upload = vi
+    .fn()
+    .mockResolvedValueOnce(
+      response({
+        name: 'First Name',
+        email: 'first@example.com',
+        phone: '5550100',
+        receipt: 'first',
+      }),
+    )
+    .mockResolvedValueOnce(
+      response({
+        name: 'Second Name',
+        email: 'second@example.com',
+        phone: '5550101',
+        receipt: 'second',
+      }),
+    )
+  vi.stubGlobal('fetch', upload)
+  render(
+    <form aria-label="Intake">
+      <IntakeFields
+        required
+        extractionPath={() => '/public/jobs/fixture/resume-extraction'}
+      />
+    </form>,
+  )
+  const resume = screen.getByLabelText('Résumé')
+  const button = screen.getByRole('button', { name: 'Use AI autofill' })
+  const name = screen.getByRole<HTMLInputElement>('textbox', {
+    name: 'Full name',
+  })
+  const email = screen.getByRole<HTMLInputElement>('textbox', {
+    name: 'Email address',
+  })
+  const phone = screen.getByRole<HTMLInputElement>('textbox', {
+    name: 'Phone number',
+  })
+  fireEvent.change(resume, {
+    target: { files: [new File(['first'], 'first.pdf')] },
+  })
+  fireEvent.click(button)
+  await screen.findByText(/Autofill finished/)
+  fireEvent.change(name, { target: { value: 'Reviewed Name' } })
+  fireEvent.change(phone, { target: { value: '' } })
+  fireEvent.change(resume, {
+    target: { files: [new File(['second'], 'second.docx')] },
+  })
+  expect(email.value).toBe('')
+  expect(
+    new FormData(
+      screen.getByRole<HTMLFormElement>('form', { name: 'Intake' }),
+    ).get('extraction_receipt'),
+  ).toBe('')
+  fireEvent.click(button)
+  await screen.findByText(/Autofill finished/)
+  expect(email.value).toBe('second@example.com')
+  expect(name.value).toBe('Reviewed Name')
+  expect(phone.value).toBe('')
+})
+
+test('a delayed autofill response cannot attach to a replacement résumé', async () => {
+  let settle: ((value: Response) => void) | undefined
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          settle = resolve
+        }),
+    ),
+  )
+  render(
+    <form aria-label="Intake">
+      <IntakeFields
+        required
+        extractionPath={() => '/public/jobs/fixture/resume-extraction'}
+      />
+    </form>,
+  )
+  const resume = screen.getByLabelText('Résumé')
+  const button = screen.getByRole<HTMLButtonElement>('button', {
+    name: 'Use AI autofill',
+  })
+  fireEvent.change(resume, {
+    target: { files: [new File(['first'], 'first.pdf')] },
+  })
+  fireEvent.click(button)
+  await screen.findByText(/Reading the résumé/)
+  fireEvent.change(resume, {
+    target: { files: [new File(['second'], 'second.docx')] },
+  })
+  await act(async () => {
+    settle?.(
+      response({
+        name: 'Old Name',
+        email: 'old@example.com',
+        phone: '5550100',
+        receipt: 'old',
+      }),
+    )
+  })
+  expect(button.disabled).toBe(false)
+  expect(
+    screen.getByRole<HTMLInputElement>('textbox', { name: 'Full name' }).value,
+  ).toBe('')
+  expect(
+    new FormData(
+      screen.getByRole<HTMLFormElement>('form', { name: 'Intake' }),
+    ).get('extraction_receipt'),
+  ).toBe('')
 })
 
 test('profile preserves historical evidence and requests a retry', async () => {

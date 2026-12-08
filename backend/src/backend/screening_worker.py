@@ -145,16 +145,29 @@ class RunModel(OpenRouter):
                 row.reserved_tokens += reserved
                 row.lease_until = utcnow() + timedelta(seconds=min(remaining, timeout) + 15)
             started = monotonic()
-            reply = super().complete(
-                model,
-                messages,
-                synthetic=synthetic,
-                timeout=min(timeout, remaining, config(self.run, "model_timeout")),
-                max_tokens=max_tokens,
-                schema=schema,
-                tools=tools,
-                tool_choice=tool_choice,
-            )
+            try:
+                reply = super().complete(
+                    model,
+                    messages,
+                    synthetic=synthetic,
+                    timeout=min(timeout, remaining, config(self.run, "model_timeout")),
+                    max_tokens=max_tokens,
+                    schema=schema,
+                    tools=tools,
+                    tool_choice=tool_choice,
+                )
+            except Problem as error:
+                if schema is None:
+                    self.worker.observe(
+                        Measurement(
+                            self.run.id,
+                            "openrouter.screening",
+                            int((monotonic() - started) * 1000),
+                            model,
+                            status=error.status,
+                        )
+                    )
+                raise
         usage = reply.usage
         with self.worker.factory.begin() as db:
             row = self.worker.owned(db, self.run)
@@ -165,19 +178,20 @@ class RunModel(OpenRouter):
                 row.cost = (row.cost or 0) + usage.cost
             if usage.prompt_tokens:
                 row.reserved_tokens += usage.prompt_tokens + usage.completion_tokens - reserved
-        self.worker.observe(
-            Measurement(
-                self.run.id,
-                "openrouter.screening",
-                int((monotonic() - started) * 1000),
-                reply.model,
-                usage.prompt_tokens,
-                usage.completion_tokens,
-                usage.cost,
-                200,
-                reply.provider,
+        if schema is None:
+            self.worker.observe(
+                Measurement(
+                    self.run.id,
+                    "openrouter.screening",
+                    int((monotonic() - started) * 1000),
+                    reply.model,
+                    usage.prompt_tokens,
+                    usage.completion_tokens,
+                    usage.cost,
+                    200,
+                    reply.provider,
+                )
             )
-        )
         return reply
 
     def check_tool(self, name: str) -> None:

@@ -177,6 +177,13 @@ export function IntakeFields({
         onChange={(event) => {
           revision.current += 1
           setFile(event.currentTarget.files?.[0])
+          setValues((previous) => {
+            const next = { ...previous }
+            for (const name of fieldNames) {
+              if (!touched.current.has(name)) next[name] = ''
+            }
+            return next
+          })
           setReceipt('')
           setMessage('')
         }}

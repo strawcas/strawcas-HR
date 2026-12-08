@@ -1,11 +1,12 @@
 import json
 import re
+from decimal import Decimal
 
 from screening_agent.assessment import Assessment
 from screening_agent.tools import Sources
 
 from backend.application_models import Application
-from backend.extraction import Qualifications
+from backend.extraction import Qualifications, digits
 from backend.job_models import Job
 from backend.resume_text import minimized_text
 
@@ -13,18 +14,28 @@ PROHIBITED = re.compile(
     r"\b(?:reject|hire|disqualify|shortlist)\s+(?:the\s+)?(?:applicant|candidate|them|him|her)\b|\b(?:religion|ethnicity|race|gender|marital status|disability|sexual orientation)\b",
     re.IGNORECASE,
 )
-GAP = re.compile(r"\b(?:no|never|lacks?|without|only|less than|not yet)\b", re.IGNORECASE)
 NO_EVIDENCE = re.compile(r"\b(?:no|never|lacks?|without|not yet)\b", re.IGNORECASE)
-YEARS = re.compile(r"\b(\d+)\+?\s+years?\b", re.IGNORECASE)
+YEARS = re.compile(
+    r"\b(?:(?:(?P<lower>at least|no less than|minimum(?: of)?)|(?P<strict_lower>more than|over)|"
+    r"(?P<upper>at most|no more than|up to|maximum(?: of)?)|(?P<strict_upper>less than|fewer than|under))\s+)?"
+    r"(?:(?P<range_start>\d+(?:\.\d+)?)\s*(?:[-–—]|to)\s*)?"
+    r"(?P<value>\d+(?:\.\d+)?)(?P<plus>\+?)\s+years?\b",
+    re.IGNORECASE,
+)
 
 
 def redact(applicant: Application, value: str) -> str:
     safe = minimized_text(value, contact=False)
+    phone = digits(applicant.phone)
+    if len(phone) >= 3:
+        contact = r"[ .()-]*".join(phone)
+        safe = re.sub(rf"(?<!\d){contact}(?!\d)", "[phone]", safe)
     return re.sub(re.escape(applicant.name), "[applicant]", safe, flags=re.IGNORECASE)
 
 
 def terms(value: str) -> set[str]:
-    return set(re.findall(r"\.?[a-z][a-z0-9]*(?:[#+]{1,2})?", value.lower())) - {
+    subject = YEARS.sub("", value.lower())
+    return set(re.findall(r"\.?[a-z][a-z0-9]*(?:[#+]{1,2})?", subject)) - {
         "a",
         "an",
         "the",
@@ -38,6 +49,27 @@ def terms(value: str) -> set[str]:
         "experience",
         "required",
     }
+
+
+def proves_duration(cited: re.Match[str], required: re.Match[str], *, gap: bool = False) -> bool:
+    cited_lower = Decimal(cited["range_start"] or cited["value"])
+    cited_upper = Decimal(cited["value"])
+    if required["range_start"] or cited_lower > cited_upper:
+        return False
+    required_upper = bool(required["upper"] or required["strict_upper"])
+    required_strict = bool(required["strict_lower"] or required["strict_upper"])
+    # A documented gap proves the complementary bound of the requirement.
+    if required_upper != gap:
+        if cited["lower"] or cited["strict_lower"] or cited["plus"]:
+            return False
+        comparison = Decimal(required["value"]) - cited_upper
+        strict = cited["strict_upper"]
+    else:
+        if cited["upper"] or cited["strict_upper"]:
+            return False
+        comparison = cited_lower - Decimal(required["value"])
+        strict = cited["strict_lower"]
+    return comparison > 0 or (comparison == 0 and (required_strict == gap or bool(strict)))
 
 
 def evidence(applicant: Application, job: Job, text: str, qualifications: Qualifications):
@@ -90,6 +122,7 @@ def evidence(applicant: Application, job: Job, text: str, qualifications: Qualif
 def validate_assessment(
     assessment: Assessment, sources: dict[str, str], requirements: dict[str, str]
 ) -> dict[str, object]:
+    assessment = assessment.model_copy(deep=True)
     prose = [
         *assessment.summary,
         *assessment.experience,
@@ -113,37 +146,42 @@ def validate_assessment(
             raise ValueError("Assessment includes invalid evidence.")
     for finding in assessment.requirements:
         requirement = requirements[finding.requirement_id]
+        required_terms = terms(requirement)
         required_years = YEARS.search(requirement)
+        finding.evidence_ids = [
+            key for key in finding.evidence_ids if required_terms & terms(sources[key])
+        ]
         citations = [sources[key] for key in finding.evidence_ids]
         if finding.outcome != "insufficient_evidence" and not finding.evidence_ids:
-            raise ValueError("A documented requirement outcome needs evidence.")
+            raise ValueError("A documented requirement outcome needs relevant evidence.")
         if finding.outcome == "supported":
-            relevant = [quote for quote in citations if not NO_EVIDENCE.search(quote)]
-            required_terms = terms(requirement)
-            years = [
-                int(match[1])
-                for quote in relevant
-                if required_terms <= terms(quote) and (match := YEARS.search(quote))
+            relevant = [
+                quote for quote in citations if not NO_EVIDENCE.search(YEARS.sub("", quote))
             ]
             if (
                 not required_terms
                 or not required_terms <= terms(" ".join(relevant))
                 or (
                     required_years is not None
-                    and not any(year >= int(required_years[1]) for year in years)
+                    and not any(
+                        required_terms <= terms(quote)
+                        and len(years := list(YEARS.finditer(quote))) == 1
+                        and proves_duration(years[0], required_years)
+                        for quote in relevant
+                    )
                 )
             ):
                 raise ValueError("The cited evidence does not support the requirement.")
         if finding.outcome == "documented_gap":
             for quote in citations:
-                cited_years = YEARS.search(quote)
-                if terms(requirement) & terms(quote) and (
-                    GAP.search(quote)
-                    or (
-                        required_years
-                        and cited_years
-                        and int(cited_years[1]) < int(required_years[1])
-                    )
+                if not required_terms <= terms(quote):
+                    continue
+                years = list(YEARS.finditer(quote))
+                if required_years is not None and years:
+                    if len(years) == 1 and proves_duration(years[0], required_years, gap=True):
+                        break
+                elif NO_EVIDENCE.search(quote) and not (
+                    required_years and (required_years["upper"] or required_years["strict_upper"])
                 ):
                     break
             else:

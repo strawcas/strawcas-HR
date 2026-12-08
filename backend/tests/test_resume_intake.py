@@ -1,14 +1,20 @@
 import json
+from datetime import timedelta
 from io import BytesIO
 
 import httpx
+import pytest
 from backend.application_models import Application
 from backend.config import NEMOTRON_FREE
+from backend.db import utcnow
+from backend.extraction import Extraction
 from backend.extraction_models import ExtractionReceipt, ResumeQualifications
-from backend.intake_ai import NOTICE
+from backend.intake_ai import NOTICE, digest, store_receipt
+from backend.job_models import Job
 from backend.openrouter import OpenRouter
+from backend.resumes import Resume
 from docx import Document
-from pilot_helpers import CONTACT, R, make_job
+from pilot_helpers import CONTACT, OUTSIDER, R, make_job, pdf
 from pydantic import SecretStr
 from sqlalchemy import select
 
@@ -98,3 +104,138 @@ def test_public_ai_opt_in_and_receipt(pilot):
         assert row and row.ai_screening is True and row.screening_pending
         assert db.scalar(select(ResumeQualifications)) is not None
         assert db.scalar(select(ExtractionReceipt)) is None
+        saved_job = db.get(Job, job["id"])
+        assert saved_job is not None
+        saved_job.deadline = utcnow() - timedelta(seconds=1)
+        db.commit()
+    assert client.post(f"{public}/resume-extraction", files=files).status_code == 404
+    consent = {"ai_autofill": "yes", "ai_notice": NOTICE}
+    assert (
+        client.post(f"{manual}/resume-extraction", headers=R, files=files, data=consent).status_code
+        == 200
+    )
+    assert client.post(f"{manual}/publication/close", headers=R).status_code == 200
+    assert (
+        client.post(f"{manual}/resume-extraction", headers=R, files=files, data=consent).status_code
+        == 200
+    )
+
+
+def test_extraction_denials_make_no_model_calls(pilot):
+    client, _, _ = pilot
+    job = make_job(client)
+    draft = make_job(client, publish=False)
+    settings = client.app.state.settings
+    settings.openrouter_key = SecretStr("synthetic")
+    client.app.state.openrouter = OpenRouter(
+        settings, lambda *_, **__: pytest.fail("Unexpected model call")
+    )
+    consent = {"ai_autofill": "yes", "ai_notice": NOTICE}
+    file = {"resume": ("resume.pdf", pdf())}
+    route = f"/api/jobs/{job['id']}/resume-extraction"
+    assert client.post(route, files=file, data=consent).status_code == 401
+    assert client.post(route, files=file, data=consent, headers=OUTSIDER).status_code == 404
+    assert (
+        client.post(
+            f"/api/jobs/{draft['id']}/resume-extraction", files=file, data=consent, headers=R
+        ).status_code
+        == 409
+    )
+    public = f"/api/public/jobs/{job['public_id']}/resume-extraction"
+    assert (
+        client.post(
+            "/api/public/jobs/unknown/resume-extraction", files=file, data=consent
+        ).status_code
+        == 404
+    )
+    assert client.post(public, files=file, data=consent).status_code == 422
+    assert (
+        client.post(
+            public, files={"resume": ("invalid.docx", b"invalid")}, data=consent
+        ).status_code
+        == 422
+    )
+    assert client.post(public, headers={"Content-Length": str(12 * 1024 * 1024)}).status_code == 413
+    assert client.post(public, content=iter([b" " * (11 * 1024 * 1024)])).status_code == 413
+    assert client.post(f"/api/jobs/{job['id']}/publication/close", headers=R).status_code == 200
+    assert client.post(public, files=file, data=consent).status_code == 404
+
+
+@pytest.mark.parametrize("mismatch", ["job", "staff", "file", "expired", "consumed"])
+def test_extraction_receipt_cannot_attach_to_a_different_intake(pilot, mismatch):
+    client, _, _ = pilot
+    job = make_job(client)
+    original_job = make_job(client) if mismatch == "job" else job
+    contents = pdf()
+    original_file = contents if mismatch != "file" else contents + b"\n"
+    owner = "different-session" if mismatch == "staff" else R["Authorization"]
+    result = Extraction(
+        name=None, email=None, phone=None, skills=[], experience=[], education=[], certifications=[]
+    )
+    with client.app.state.session_factory() as db:
+        token = store_receipt(db, original_job["id"], Resume("pdf", original_file), owner, result)
+        if mismatch == "expired":
+            receipt = db.get(ExtractionReceipt, digest(token))
+            assert receipt is not None
+            receipt.expires_at = utcnow() - timedelta(seconds=1)
+            db.commit()
+
+    def submit(email):
+        response = client.post(
+            f"/api/jobs/{job['id']}/applications",
+            headers=R,
+            files={"resume": ("resume.pdf", contents)},
+            data={
+                **CONTACT,
+                "email": email,
+                "ai_notice": NOTICE,
+                "ai_screening": "yes",
+                "source": "Referral",
+                "extraction_receipt": token,
+            },
+        )
+        assert response.status_code == 201
+
+    if mismatch == "consumed":
+        submit("receipt-first@example.com")
+    submit("receipt-next@example.com")
+    with client.app.state.session_factory() as db:
+        assert len(db.scalars(select(ResumeQualifications)).all()) == int(mismatch == "consumed")
+
+
+@pytest.mark.parametrize("upstream_status", [429, 503])
+def test_extraction_returns_safe_provider_errors(pilot, upstream_status):
+    client, _, _ = pilot
+    job = make_job(client)
+    settings = client.app.state.settings
+    settings.screening_synthetic_organization_id = client.get("/api/me", headers=R).json()[
+        "organization"
+    ]["id"]
+    settings.openrouter_key = SecretStr("synthetic")
+    calls = []
+
+    def post(url, **kwargs):
+        calls.append(kwargs["json"])
+        return httpx.Response(
+            upstream_status,
+            request=httpx.Request("POST", url),
+            headers={"Retry-After": "3"},
+            text="Private provider diagnostic",
+        )
+
+    client.app.state.openrouter = OpenRouter(settings, post)
+    document = Document()
+    document.add_paragraph("Skills: SQL")
+    output = BytesIO()
+    document.save(output)
+    response = client.post(
+        f"/api/public/jobs/{job['public_id']}/resume-extraction",
+        data={"ai_autofill": "yes", "ai_notice": NOTICE},
+        files={"resume": ("resume.docx", output.getvalue())},
+    )
+    assert response.status_code == upstream_status
+    assert "Private provider diagnostic" not in response.text
+    if upstream_status == 429:
+        assert response.headers["Retry-After"] == "3"
+    assert len(calls) == 1 and calls[0]["model"] == NEMOTRON_FREE
+    assert calls[0]["provider"]["allow_fallbacks"] is False and "models" not in calls[0]

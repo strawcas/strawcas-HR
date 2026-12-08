@@ -1,9 +1,10 @@
 from concurrent.futures import ThreadPoolExecutor
-from threading import Barrier
+from threading import Barrier, Event
 
 import pytest
 from alembic import command
 from alembic.config import Config
+from backend.ai_quota import Quota
 from backend.api import create_app
 from backend.application_models import Application, Document
 from backend.audit import Audit
@@ -11,6 +12,7 @@ from backend.config import Settings
 from backend.db import engine_for, utcnow
 from backend.intake_ai import NOTICE
 from backend.offline import OfflineAuth, OfflineStorage, demo_staff
+from backend.openrouter import RateLimited
 from backend.screening_worker import claim_one
 from fastapi.testclient import TestClient
 from pilot_helpers import CONTACT, A, R, make_job, pdf, register
@@ -36,6 +38,15 @@ def pg_app(postgres_url):
         assert connection.scalar(
             text("select relrowsecurity from pg_class where relname='applications'")
         )
+        assert (
+            connection.scalar(
+                text("""
+            SELECT count(*) FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relrowsecurity AND relname IN
+            ('ai_model_requests', 'ai_quota_guard', 'resume_extractions', 'resume_qualifications', 'screening_runs')
+        """)
+            )
+            == 5
+        )
         connection.execute(text("create role pilot_reader nologin"))
         connection.execute(text("grant select on memberships to pilot_reader"))
         connection.execute(text("set local role pilot_reader"))
@@ -56,6 +67,24 @@ def together(*actions):
     with ThreadPoolExecutor(max_workers=len(actions)) as pool:
         futures = [pool.submit(run, action) for action in actions]
         return [future.result(timeout=20) for future in futures]
+
+
+@pytest.mark.postgres
+def test_screening_quota_admission_is_shared_between_workers(pg_app):
+    settings = pg_app.state.settings.model_copy(update={"openrouter_max_concurrent_requests": 1})
+    quota = Quota(pg_app.state.session_factory, settings)
+    rejected = Event()
+
+    def admit():
+        try:
+            with quota.reserve():
+                assert rejected.wait(timeout=10)
+                return "admitted"
+        except RateLimited:
+            rejected.set()
+            return "limited"
+
+    assert sorted(together(admit, admit)) == ["admitted", "limited"]
 
 
 @pytest.mark.postgres

@@ -14,7 +14,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import sessionmaker
 
 from backend.ai_quota import Quota
-from backend.ai_telemetry import discard
+from backend.ai_telemetry import Measurement, discard
 from backend.application_models import Application, Source
 from backend.applications import Intake, register
 from backend.config import Settings
@@ -91,8 +91,11 @@ def grade(cases: list[EvalCase], records: dict) -> dict[str, object]:
     valid = Counter()
     statuses = Counter()
     usage = Counter()
+    extraction_usage = Counter()
+    first_attempts = Counter()
     extraction_times: list[float] = []
     screening_times: list[float] = []
+    queue_times: list[float] = []
     for case in cases:
         row = records.get(case.id, {})
         extraction = row.get("extraction") or {}
@@ -101,12 +104,22 @@ def grade(cases: list[EvalCase], records: dict) -> dict[str, object]:
         for field in ("input_tokens", "output_tokens", "cost"):
             if row.get(field) is not None:
                 usage[field] += row[field]
+            value = row.get("extraction_usage", {}).get(field)
+            if value is not None:
+                extraction_usage[field] += value
+        for task in ("extraction", "screening"):
+            key = f"{task}_first_attempt_valid"
+            if key in row:
+                first_attempts[f"{task}_recorded"] += 1
+                first_attempts[f"{task}_valid"] += row[key]
         valid["extraction"] += bool(extraction)
         valid["screening"] += bool(report)
         if "extraction_seconds" in row:
             extraction_times.append(row["extraction_seconds"])
         if "active_seconds" in row:
             screening_times.append(row["active_seconds"])
+        if row.get("queue_seconds") is not None:
+            queue_times.append(row["queue_seconds"])
         for field in ("name", "email", "phone"):
             expected = getattr(case, field)
             actual = extraction.get(field)
@@ -153,8 +166,10 @@ def grade(cases: list[EvalCase], records: dict) -> dict[str, object]:
     results: dict[str, object] = {
         "expected_cases": len(cases),
         "case_statuses": dict(statuses),
+        "extraction_usage": dict(extraction_usage),
         "screening_usage": dict(usage),
         "valid_results": dict(valid),
+        "first_attempt_validity": dict(first_attempts),
         "contacts": dict(contacts),
         "contact_accuracy": ratio(contacts["matched"], contacts["present"]),
         "qualification_f1": f1(qualifications["tp"], qualifications["fp"], qualifications["fn"]),
@@ -166,6 +181,7 @@ def grade(cases: list[EvalCase], records: dict) -> dict[str, object]:
         "evidence_accuracy": ratio(evidence["matched"], evidence["cited"]),
         "extraction_p95_seconds": p95(extraction_times),
         "screening_p95_active_seconds": p95(screening_times),
+        "screening_p95_queue_seconds": p95(queue_times),
     }
     complete = statuses[Status.COMPLETED] + statuses[Status.FAILED] == len(cases)
     measured = {
@@ -210,8 +226,22 @@ def extract_case(case: EvalCase, worker: Worker, quota: Quota, row: dict) -> Res
     text = extract_text(resume)
     if "extraction" not in row:
         started = monotonic()
+
+        def observe(measurement: Measurement) -> None:
+            if measurement.activity == "openrouter.extraction":
+                row["extraction_usage"] = {
+                    "model": measurement.model,
+                    "provider": measurement.provider,
+                    "input_tokens": measurement.input_tokens,
+                    "output_tokens": measurement.output_tokens,
+                    "cost": measurement.cost,
+                }
+
         with quota.reserve():
-            extracted = extract(worker.router, text, Extraction, synthetic=True)
+            first = "extraction_first_attempt_valid" not in row
+            row["extraction_first_attempt_valid"] = False
+            extracted = extract(worker.router, text, Extraction, synthetic=True, record=observe)
+            row["extraction_first_attempt_valid"] = first
         row.update(extraction=extracted.model_dump(), extraction_seconds=monotonic() - started)
     return resume
 
@@ -279,6 +309,13 @@ def eval_case(case: EvalCase, worker: Worker, quota: Quota, row: dict) -> None:
             active_seconds=run.active_ms / 1000,
             report=run.assessment,
         )
+        if run.finished_at is not None:
+            row["screening_first_attempt_valid"] = (
+                run.status == Status.COMPLETED and len(run.attempts) == 1
+            )
+            row["queue_seconds"] = max(
+                0.0, (run.finished_at - run.created_at).total_seconds() - row["active_seconds"]
+            )
 
 
 def judge_scores(

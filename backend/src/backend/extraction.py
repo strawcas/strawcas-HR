@@ -15,6 +15,12 @@ CONTACT_PHONE = re.compile(
     r"(?im)^\s*(?:(?:phone|mobile|tel(?:ephone)?)\s*:\s*)?(\+?[0-9][0-9 ().-]{6,}[0-9])\s*$"
 )
 LABELED_NAME = re.compile(r"(?im)^\s*(?:full name|name)\s*:[ \t]*([^\r\n]{2,160})$")
+TENURE = re.compile(
+    r"(?P<subject>[^:\n–—]{1,100}?)\s*[:–—]\s*"
+    r"(?P<duration>\d+(?:\.\d+)?\+?\s+(?:years?|months?))",
+    re.IGNORECASE,
+)
+AMBIGUOUS_TENURE = re.compile(r"\b(?:no|never|without|planned|expected|target)\b", re.IGNORECASE)
 
 
 class StrictOutput(BaseModel):
@@ -68,6 +74,40 @@ def contact_hints(result: Extraction, text: str) -> None:
         )
 
 
+def tenure_match(fact: Fact, source_lines: set[str]) -> re.Match[str] | None:
+    if normalized(fact.evidence) in source_lines:
+        match = TENURE.fullmatch(fact.evidence.strip())
+        if match and not AMBIGUOUS_TENURE.search(match["subject"]):
+            return match
+    return None
+
+
+def preserve_tenure(result: Qualifications, text: str) -> None:
+    source_lines = {normalized(line) for line in text.splitlines()}
+    documented = set()
+    for fact in result.experience:
+        match = tenure_match(fact, source_lines)
+        if match is None:
+            continue
+        if normalized(fact.value) == normalized(match["subject"]):
+            fact.value = fact.evidence.strip()
+        if normalized(match["duration"]) in normalized(fact.value):
+            documented.add(normalized(fact.evidence))
+
+    for fact in result.skills:
+        match = tenure_match(fact, source_lines)
+        if match is None:
+            continue
+        line = normalized(fact.evidence)
+        subject = match["subject"].strip()
+        if normalized(fact.value) not in (line, normalized(subject)):
+            continue
+        fact.value = subject
+        if line not in documented:
+            result.experience.append(Fact(value=fact.evidence.strip(), evidence=fact.evidence))
+            documented.add(line)
+
+
 def validate_sources(result: Qualifications, text: str) -> None:
     source = normalized(text)
     for facts in (result.skills, result.experience, result.education, result.certifications):
@@ -76,6 +116,7 @@ def validate_sources(result: Qualifications, text: str) -> None:
             value = normalized(fact.value)
             if not quote or quote not in source or not value or value not in quote:
                 raise ValueError
+    preserve_tenure(result, text)
     if isinstance(result, Extraction):
         if result.name is not None:
             name = normalized(result.name)
