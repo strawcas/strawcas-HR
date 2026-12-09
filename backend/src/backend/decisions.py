@@ -6,7 +6,7 @@ import httpx
 from pydantic import BaseModel, Field, ValidationError
 
 from backend.errors import Problem
-from backend.openrouter import ROOT, Post, RateLimited, retry_delay
+from backend.openrouter import ROOT, Post, check_capacity
 
 URL = f"{ROOT}/alpha/decisions"
 PROVIDER = "typesafe"
@@ -105,8 +105,7 @@ def judge_request(
         },
         timeout=20,
     )
-    if response.status_code == 429:
-        raise RateLimited(retry_delay(response.headers))
+    check_capacity(response)
     response.raise_for_status()
     try:
         body = response.json()

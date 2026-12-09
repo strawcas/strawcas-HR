@@ -48,6 +48,7 @@ Once the developer approves the plan and asks you to implement it, proceed with 
 - Commit changes as described in `docs/PROCESS.md`.
 - Never push.
 - Never deploy without the developer's approval.
+- For screening, follow `docs/PLAN_SCREENING.md` for live verification, provider privacy, and acceptance. Use the dedicated evaluation key and synthetic fixtures for model evaluations.
 
 ### Folders
 
@@ -57,6 +58,8 @@ Once the developer approves the plan and asks you to implement it, proceed with 
 - `data/`: synthetic business data and sample documents
 - `assets/`: shared images and branding assets
 - `labs/`: Jupyter notebooks, experiments and proofs of concept
+- `agent/`: recruitment agents, tools, orchestration and execution harnesses
+- `e2e/`: Playwright end-to-end tests
 
 ### The labs
 

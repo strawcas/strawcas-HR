@@ -11,7 +11,11 @@ from backend.job_models import Job
 from backend.resume_text import minimized_text
 
 PROHIBITED = re.compile(
-    r"\b(?:reject|hire|disqualify|shortlist)\s+(?:the\s+)?(?:applicant|candidate|them|him|her)\b|\b(?:religion|ethnicity|race|gender|marital status|disability|sexual orientation)\b",
+    r"\b(?:reject|hire|disqualify|shortlist)\s+(?:the\s+)?(?:applicant|candidate|them|him|her)\b"
+    r"|\b(?:religion|ethnicity|race|gender|marital status|disability|sexual orientation|"
+    r"national origin|skin colou?r|pregnan(?:t|cy)|date of birth|birth (?:date|year))\b"
+    r"|\b(?:how old (?:are|were) you|when were you born|are you (?:married|single)|"
+    r"do you have (?:any )?children)\b",
     re.IGNORECASE,
 )
 NO_EVIDENCE = re.compile(r"\b(?:no|never|lacks?|without|not yet)\b", re.IGNORECASE)
@@ -193,6 +197,10 @@ def validate_assessment(
             or PROHIBITED.search(question.text)
         ):
             raise ValueError("Interview question does not reference a requirement.")
+        subject = terms(requirements[question.requirement_id]) | terms(question.text)
+        question.evidence_ids = [
+            key for key in question.evidence_ids if subject & terms(sources[key])
+        ]
     used = {key for finding in findings for key in finding.evidence_ids}
     return {
         "findings": assessment.model_dump(),

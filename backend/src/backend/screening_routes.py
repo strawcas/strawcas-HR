@@ -168,6 +168,7 @@ def activity(
             Application.name,
             Job.title,
             Application.ai_screening,
+            Application.ai_notice,
             latest.label("latest"),
         )
         .join(Application, Application.id == ScreeningRun.application_id)
@@ -185,7 +186,9 @@ def activity(
             **RunView.model_validate(run).model_dump(exclude={"retryable"}),
             application_name=name,
             job_title=title,
-            retryable=bool(opted_in and run.id == last and run.status == Status.FAILED),
+            retryable=bool(
+                opted_in and notice == NOTICE and run.id == last and run.status == Status.FAILED
+            ),
         )
-        for run, name, title, opted_in, last in records
+        for run, name, title, opted_in, notice, last in records
     ]

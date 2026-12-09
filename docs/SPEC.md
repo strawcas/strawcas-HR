@@ -54,6 +54,7 @@ Provide a centralized recruitment platform that streamlines applicant management
 ### AI Recruitment Automation
 
 - Extract applicant information from résumés.
+- Offer optional AI résumé autofill and screening with documented consent. Keep manual application submission available when AI processing is declined or unavailable.
 - Assess documented qualifications against job requirements.
 - Identify missing or incomplete applicant information.
 - Assist recruiters with candidate screening.

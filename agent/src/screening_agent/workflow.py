@@ -61,20 +61,20 @@ def assess(sources: Sources, infer: Infer, check_tool: CheckTool, max_turns: int
     def execute(state: State) -> dict[str, object]:
         messages = state["messages"].copy()
         for call in state["calls"]:
-            check_tool(call.name)
-            if call.name == "submit_assessment":
-                payload = json.loads(call.arguments)
-                if (
-                    isinstance(payload, dict)
-                    and payload.keys() == {"parameter"}
-                    and isinstance(payload["parameter"], str)
-                ):
-                    payload = json.loads(payload["parameter"])
-                return {"result": Assessment.model_validate(payload)}
-            if call.name not in tools or json.loads(call.arguments) != {}:
-                raise ValueError("Screening model supplied unsupported tool arguments.")
-            tool_result = str(tools[call.name].invoke({}))
-            messages.append({"role": "tool", "tool_call_id": call.id, "content": tool_result})
+            with check_tool(call.name):
+                if call.name == "submit_assessment":
+                    payload = json.loads(call.arguments)
+                    if (
+                        isinstance(payload, dict)
+                        and payload.keys() == {"parameter"}
+                        and isinstance(payload["parameter"], str)
+                    ):
+                        payload = json.loads(payload["parameter"])
+                    return {"result": Assessment.model_validate(payload)}
+                if call.name not in tools or json.loads(call.arguments) != {}:
+                    raise ValueError("Screening model supplied unsupported tool arguments.")
+                tool_result = str(tools[call.name].invoke({}))
+                messages.append({"role": "tool", "tool_call_id": call.id, "content": tool_result})
         return {"messages": messages}
 
     graph = StateGraph(State)

@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from threading import Barrier, Event
 
 import pytest
@@ -10,14 +11,22 @@ from backend.application_models import Application, Document
 from backend.audit import Audit
 from backend.config import Settings
 from backend.db import engine_for, utcnow
+from backend.documents import object_key
+from backend.errors import Problem
 from backend.intake_ai import NOTICE
-from backend.offline import OfflineAuth, OfflineStorage, demo_staff
+from backend.job_models import Publication, Stage, StageKind
+from backend.jobs import new_job
+from backend.offline import RECRUITER, OfflineAuth, OfflineStorage, demo_staff
 from backend.openrouter import RateLimited
-from backend.screening_worker import claim_one
+from backend.screening_models import ScreeningRun, Status
+from backend.screening_worker import Worker, claim_one
+from backend.staff_models import Membership
 from fastapi.testclient import TestClient
-from pilot_helpers import CONTACT, A, R, make_job, pdf, register
+from pilot_helpers import CONTACT, JOB, A, R, make_job, pdf, register
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
+
+LEGACY_APPLICANT = "legacy-pilot-applicant"
 
 
 @pytest.fixture(scope="module")
@@ -29,9 +38,32 @@ def pg_app(postgres_url):
     with engine.connect() as connection:
         assert connection.scalar(text("select version_num from alembic_version")) == "0008"
     command.downgrade(config, "base")
-    command.upgrade(config, "0003")
+    command.upgrade(config, "0005")
     with Session(engine) as db:
         demo_staff(db)
+        org = db.scalars(
+            select(Membership.organization_id).where(Membership.email == RECRUITER)
+        ).one()
+        job = new_job(db, org, dict[str, object](JOB))
+        job.status = Publication.PUBLISHED
+        stage = db.scalars(
+            select(Stage.id).where(Stage.job_id == job.id, Stage.kind == StageKind.APPLIED)
+        ).one()
+        db.execute(
+            text("""
+            INSERT INTO applications (id, job_id, stage_id, stage_revision, name, email, phone, additional_info, source, created_at)
+            VALUES (:id, :job, :stage, 0, 'Legacy Applicant', 'legacy@example.com', '5550100', '', 'Referral', now())
+        """),
+            {"id": LEGACY_APPLICANT, "job": job.id, "stage": stage},
+        )
+        db.execute(
+            text("""
+            INSERT INTO documents (id, job_id, application_id, kind, state, created_at)
+            VALUES ('legacy-pilot-resume', :job, :id, 'pdf', 'current', now())
+        """),
+            {"id": LEGACY_APPLICANT, "job": job.id},
+        )
+        db.commit()
     command.upgrade(config, "head")
     with engine.connect() as connection:
         assert connection.scalar(text("select count(*) from memberships")) == 3
@@ -67,6 +99,33 @@ def together(*actions):
     with ThreadPoolExecutor(max_workers=len(actions)) as pool:
         futures = [pool.submit(run, action) for action in actions]
         return [future.result(timeout=20) for future in futures]
+
+
+@pytest.mark.postgres
+def test_screening_migration_preserves_legacy_application_and_requires_opt_in(pg_app):
+    path = f"/api/applications/{LEGACY_APPLICANT}/screening"
+    with TestClient(pg_app) as client:
+        assert client.get(path, headers=R).json()["ai_screening"] is None
+        key = {"request_key": "legacy-opt-in"}
+        assert client.post(path, headers=R, json=key).status_code == 409
+        assert (
+            client.put(
+                f"{path}/permission", headers=R, json={"opted_in": True, "notice": NOTICE}
+            ).status_code
+            == 200
+        )
+        assert client.post(path, headers=R, json=key).status_code == 202
+        worker = Worker(
+            pg_app.state.session_factory,
+            pg_app.state.openrouter,
+            pg_app.state.storage,
+            lambda _: None,
+        )
+        with worker.factory() as db:
+            document = db.get(Document, "legacy-pilot-resume")
+            assert document is not None
+            pg_app.state.storage.documents[object_key(document)] = pdf()
+        assert worker.process_one(application_id=LEGACY_APPLICANT)
 
 
 @pytest.mark.postgres
@@ -108,12 +167,67 @@ def test_screening_admission_and_lease_claim(pg_app):
             409,
         ]
 
-        def claim():
-            with pg_app.state.session_factory.begin() as db:
-                row = claim_one(db, utcnow())
-                return row.id if row else None
+        factory = pg_app.state.session_factory
 
-        assert sum(value is not None for value in together(claim, claim)) == 1
+        def claim():
+            with factory.begin() as db:
+                return claim_one(db, utcnow())
+
+        (initial,) = [row for row in together(claim, claim) if row is not None]
+        with factory.begin() as db:
+            old = db.get(ScreeningRun, initial.id)
+            assert old is not None
+            old.lease_until = utcnow() - timedelta(seconds=1)
+
+        worker = Worker(factory, pg_app.state.openrouter, pg_app.state.storage, lambda _: None)
+
+        def stale(run: ScreeningRun) -> dict[str, object]:
+            assert run.id == initial.id and run.claim != initial.claim
+            with factory.begin() as db, pytest.raises(Problem, match="valid claim"):
+                worker.owned(db, initial)
+            assert (
+                client.put(
+                    f"/api/jobs/{job['id']}",
+                    headers=R,
+                    json={**job, "qualifications": "New requirement"},
+                ).status_code
+                == 200
+            )
+            return {"result": "stale"}
+
+        worker.execute = stale
+        assert worker.process_one()
+        with factory() as db:
+            failed = db.get(ScreeningRun, initial.id)
+            assert (
+                failed is not None and failed.status == Status.FAILED and failed.assessment is None
+            )
+            assert failed.attempts[0]["outcome"] == "interrupted"
+
+        def retry(key):
+            return client.post(
+                f"/api/screening/executions/{initial.id}/retry",
+                headers=R,
+                json={"request_key": key},
+            )
+
+        replies = together(lambda: retry("first-retry"), lambda: retry("second-retry"))
+        assert sorted(reply.status_code for reply in replies) == [202, 409]
+        (accepted,) = [reply.json() for reply in replies if reply.status_code == 202]
+        worker.execute = lambda run: {"result": "current"}
+        assert sum(together(worker.process_one, worker.process_one)) == 1
+        with factory() as db:
+            rows = list(
+                db.scalars(
+                    select(ScreeningRun).where(
+                        ScreeningRun.application_id == initial.application_id
+                    )
+                )
+            )
+            assert len(rows) == 2
+            assert [(r.id, r.assessment) for r in rows if r.assessment] == [
+                (accepted["id"], {"result": "current"})
+            ]
 
 
 @pytest.mark.postgres

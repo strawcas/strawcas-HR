@@ -26,6 +26,12 @@ class EvaluationBudget:
             db.execute(
                 "CREATE TABLE IF NOT EXISTS attempts (id INTEGER PRIMARY KEY, reserved INTEGER NOT NULL, billed INTEGER)"
             )
+            db.execute(
+                """CREATE TABLE IF NOT EXISTS measurements (
+                    attempt_id INTEGER PRIMARY KEY, duration_ms INTEGER NOT NULL,
+                    input_tokens INTEGER, output_tokens INTEGER
+                )"""
+            )
             db.execute("INSERT OR IGNORE INTO budget VALUES (1, ?)", (cap,))
             row = db.execute("SELECT cap FROM budget WHERE id = 1").fetchone()
             if row[0] != cap:
@@ -97,3 +103,18 @@ class EvaluationBudget:
                 "remaining": self.cap - billed - reserved,
             }.items()
         }
+
+    def measure(
+        self, attempt: int, milliseconds: int, input_tokens: int | None, output_tokens: int | None
+    ) -> None:
+        with self._transaction() as db:
+            db.execute(
+                "INSERT INTO measurements VALUES (?, ?, ?, ?)",
+                (attempt, milliseconds, input_tokens, output_tokens),
+            )
+
+    def measurements(self) -> list[tuple[int, int | None, int | None]]:
+        with self._transaction() as db:
+            return db.execute(
+                "SELECT duration_ms, input_tokens, output_tokens FROM measurements"
+            ).fetchall()

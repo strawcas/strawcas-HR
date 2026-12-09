@@ -39,7 +39,9 @@ Applicant documents are stored in private buckets. Document metadata and storage
 - MCP — Tool and context integrations
 - Langfuse — Observability, tracing and evaluations
 
-Use deterministic logic where reasoning and agentic capabilities are unnecessary.
+Screening uses OpenRouter Chat Completions for résumé extraction and the LangGraph worker. Synthetic interview-question evaluation uses the OpenRouter Decisions API with a separate key. See [the screening plan](PLAN_SCREENING.md) for verified routes, provider controls and local acceptance evidence.
+
+Use deterministic logic where reasoning and agentic capabilities are unnecessary. Use direct LLM calls with structured outputs for tasks that do not require agent orchestration.
 
 ## Email Integration
 

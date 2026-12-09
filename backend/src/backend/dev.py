@@ -10,7 +10,7 @@ def main() -> None:
     try:
         settings = Settings()
         router = OpenRouter(settings)
-        if settings.openrouter_key.get_secret_value():
+        if settings.uses_free_model() and settings.openrouter_key.get_secret_value():
             settings.openrouter_free_account_daily_limit = router.daily_limit()
         app = create_app(settings, openrouter=router)
     except ArgumentError:

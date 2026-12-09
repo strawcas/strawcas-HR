@@ -267,7 +267,7 @@ def test_extraction_quota_uses_the_peer_despite_spoofed_forwarding(pilot):
     assert calls == [NEMOTRON_FREE] * 4
 
 
-@pytest.mark.parametrize("upstream_status", [429, 503])
+@pytest.mark.parametrize("upstream_status", [402, 403, 429, 503])
 def test_extraction_returns_safe_provider_errors(pilot, upstream_status):
     client, _, _ = pilot
     job = make_job(client)
@@ -284,7 +284,14 @@ def test_extraction_returns_safe_provider_errors(pilot, upstream_status):
             upstream_status,
             request=httpx.Request("POST", url),
             headers={"Retry-After": "3"},
-            text="Private provider diagnostic",
+            json={
+                "error": {
+                    "message": "Private provider diagnostic",
+                    "metadata": {
+                        "limit_source": "openrouter_workspace_budget",
+                    },
+                }
+            },
         )
 
     client.app.state.openrouter = OpenRouter(settings, post)
@@ -297,9 +304,16 @@ def test_extraction_returns_safe_provider_errors(pilot, upstream_status):
         data={"ai_autofill": "yes", "ai_notice": NOTICE},
         files={"resume": ("resume.docx", output.getvalue())},
     )
-    assert response.status_code == upstream_status
+    assert response.status_code == (429 if upstream_status == 429 else 503)
     assert "Private provider diagnostic" not in response.text
     if upstream_status == 429:
         assert response.headers["Retry-After"] == "3"
     assert len(calls) == 1 and calls[0]["model"] == NEMOTRON_FREE
     assert calls[0]["provider"]["allow_fallbacks"] is False and "models" not in calls[0]
+    submitted = client.post(
+        f"/api/public/jobs/{job['public_id']}/applications",
+        data={**CONTACT, "ai_notice": NOTICE, "ai_screening": "no"},
+        files={"resume": ("resume.docx", output.getvalue())},
+    )
+    assert submitted.status_code in (200, 201, 202), submitted.text
+    assert len(calls) == 1

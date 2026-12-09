@@ -41,6 +41,7 @@ Modularize React components when it improves reusability, readability or maintai
 26. Enforce authorization and organization-level data isolation in the backend.
 27. Never expose sensitive applicant information in logs or agent traces.
 28. Use synthetic applicant data for development and testing.
+    Keep live evaluation credentials separate from application and worker credentials. Limit AI telemetry to safe execution metadata, including reported usage and cost when available.
 
 ## Testing
 

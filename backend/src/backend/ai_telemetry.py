@@ -20,6 +20,7 @@ class Measurement:
     cost: float | None = None
     status: int | None = None
     provider: str | None = None
+    call_id: str | None = None
 
 
 Record = Callable[[Measurement], None]

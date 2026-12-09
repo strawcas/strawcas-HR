@@ -6,6 +6,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL
 
 NEMOTRON_FREE = "nvidia/nemotron-3.5-super-vl:free"
+LUNA = "openai/gpt-6-luna-20260922"
 JEV = "typesafe/jev-1.14"
 
 
@@ -29,10 +30,12 @@ class Settings(BaseSettings):
     submission_window_seconds: int = 600
     openrouter_key: SecretStr = SecretStr("")
     openrouter_eval_key: SecretStr = SecretStr("")
-    openrouter_extraction_model: str = NEMOTRON_FREE
-    openrouter_screening_model: str = NEMOTRON_FREE
+    openrouter_extraction_model: str = LUNA
+    openrouter_screening_model: str = LUNA
     openrouter_judge_model: str = JEV
-    openrouter_provider: str = "nvidia"
+    openrouter_provider: str = "openai"
+    openrouter_extraction_provider: str = ""
+    openrouter_screening_provider: str = ""
     openrouter_requests_per_minute: PositiveInt = 50
     openrouter_requests_per_24_hours: PositiveInt = 900
     openrouter_max_concurrent_requests: PositiveInt = 25
@@ -40,6 +43,7 @@ class Settings(BaseSettings):
     openrouter_verified_extraction_model: str = ""
     openrouter_verified_screening_model: str = ""
     openrouter_verified_provider: str = ""
+    openrouter_privacy_verified: bool = False
     screening_synthetic_organization_id: str = ""
     screening_eval_budget_usd: str = "0"
     screening_max_elapsed_seconds: PositiveInt = 172800
@@ -55,9 +59,26 @@ class Settings(BaseSettings):
     langfuse_secret_key: SecretStr = SecretStr("")
     langfuse_base_url: str = ""
 
+    def provider_for(self, *, extraction: bool) -> str:
+        provider = (
+            self.openrouter_extraction_provider
+            if extraction
+            else self.openrouter_screening_provider
+        )
+        return provider or self.openrouter_provider
+
+    def uses_free_model(self) -> bool:
+        return any(
+            model.endswith(":free")
+            for model in (self.openrouter_extraction_model, self.openrouter_screening_model)
+        )
+
     @classmethod
     def isolated(cls, database: str | Path = ":memory:") -> Self:
         return cls.model_construct(
             app_env="test",
             database_url=URL.create("sqlite+pysqlite", database=str(database)).render_as_string(),
+            openrouter_extraction_model=NEMOTRON_FREE,
+            openrouter_screening_model=NEMOTRON_FREE,
+            openrouter_provider="nvidia",
         )

@@ -1,5 +1,8 @@
+from io import BytesIO
 from uuid import NAMESPACE_URL, uuid5
 
+from pypdf import PdfWriter
+from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject, NumberObject
 from sqlalchemy.orm import Session
 
 from backend.errors import Problem
@@ -72,3 +75,29 @@ def demo_staff(db: Session) -> None:
     add_staff(db, primary, RECRUITER, Role.RECRUITER)
     add_staff(db, other, OTHER, Role.ADMIN)
     db.commit()
+
+
+def scanned_pdf() -> bytes:
+    writer = PdfWriter()
+    page = writer.add_blank_page(100, 100)
+    image = DecodedStreamObject()
+    image.set_data(b"\xff")
+    image.update(
+        {
+            NameObject("/Type"): NameObject("/XObject"),
+            NameObject("/Subtype"): NameObject("/Image"),
+            NameObject("/Width"): NumberObject(1),
+            NameObject("/Height"): NumberObject(1),
+            NameObject("/ColorSpace"): NameObject("/DeviceGray"),
+            NameObject("/BitsPerComponent"): NumberObject(8),
+        }
+    )
+    page[NameObject("/Resources")] = DictionaryObject(
+        {NameObject("/XObject"): DictionaryObject({NameObject("/Scan"): image})}
+    )
+    stream = DecodedStreamObject()
+    stream.set_data(b"q 100 0 0 100 0 0 cm /Scan Do Q")
+    page[NameObject("/Contents")] = stream
+    output = BytesIO()
+    writer.write(output)
+    return output.getvalue()

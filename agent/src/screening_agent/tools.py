@@ -1,5 +1,6 @@
 import json
 from collections.abc import Callable
+from contextlib import AbstractContextManager
 from dataclasses import asdict, dataclass
 
 from langchain_core.tools import StructuredTool
@@ -66,4 +67,4 @@ def schemas(tools: dict[str, StructuredTool]) -> list[dict[str, object]]:
     ]
 
 
-CheckTool = Callable[[str], None]
+CheckTool = Callable[[str], AbstractContextManager[None]]

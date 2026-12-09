@@ -1,4 +1,6 @@
+import sqlite3
 from argparse import Namespace
+from contextlib import closing
 from decimal import Decimal
 from pathlib import Path
 
@@ -10,8 +12,8 @@ from backend.errors import Problem
 from backend.eval_budget import EvaluationBudget, dollars
 from backend.eval_fixtures import EvalCase, make_resume
 from backend.resume_text import extract_text
-from backend.screening_eval import Holdout, agreement, grade, load_json, save_json
-from pydantic import SecretStr
+from backend.screening_eval import Holdout, HoldoutContext, agreement, grade, load_json, save_json
+from pydantic import SecretStr, ValidationError
 
 from backend import screening_eval
 
@@ -34,6 +36,59 @@ def test_eval_checkpoint_retries_a_transient_windows_lock(tmp_path, monkeypatch)
     monkeypatch.setattr(type(destination), "replace", replace)
     save_json(destination, {"case-01": "completed"})
     assert attempts == 2 and load_json(destination) == {"case-01": "completed"}
+
+
+def test_evaluation_credit_pause_resumes_without_repeating_the_completed_case(
+    tmp_path, monkeypatch, capsys
+):
+    from backend.openrouter import CreditsUnavailable
+
+    settings = Settings.isolated()
+    settings.database_url = ""
+    settings.openrouter_key = SecretStr("application-key")
+    settings.openrouter_eval_key = SecretStr("evaluation-key")
+    monkeypatch.setattr(screening_eval.OpenRouter, "daily_limit", lambda router: 500)
+    calls = []
+    ready = False
+
+    def evaluate(case, worker, _quota, row, _checkpoint):
+        assert worker.router.headers() == {"Authorization": "Bearer evaluation-key"}
+        calls.append(case.id)
+        if len(calls) == 2 and not ready:
+            raise CreditsUnavailable()
+        row.update(status="completed", cost=0.002)
+
+    monkeypatch.setattr(screening_eval, "eval_case", evaluate)
+    cases = [EvalCase.model_validate(case) for case in load_json(DATA / "screening_cases.json")[:3]]
+    args = Namespace(judge=False, compatibility=False, extraction_only=False, case_limit=2)
+    screening_eval.evaluate(settings, args, tmp_path, {}, cases)
+    first, second = calls
+    checkpoint = tmp_path / "results.json"
+    saved = load_json(checkpoint)
+    assert saved[first] == {"status": "completed", "cost": 0.002}
+    assert saved[second] == {"status": "pending"}
+    assert '"paused"' in capsys.readouterr().out
+    ready = True
+    screening_eval.evaluate(settings, args, tmp_path, {}, cases)
+    resumed = load_json(checkpoint)
+    assert calls.count(first) == 1 and calls.count(second) == 2
+    assert resumed[first] == saved[first] and resumed[second]["status"] == "completed"
+
+
+def test_second_live_invocation_cannot_run_same_checkpoint(tmp_path, monkeypatch):
+    monkeypatch.setattr(screening_eval, "DATA", DATA.resolve())
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(screening_eval, "Settings", Settings.isolated)
+    monkeypatch.setattr(
+        screening_eval, "evaluate", lambda *args: pytest.fail("Duplicate run started")
+    )
+    monkeypatch.setattr("sys.argv", ["eval", "--live", "--run-id", "locked"])
+    folder = tmp_path / ".screening-eval" / "locked"
+    folder.mkdir(parents=True)
+    with closing(sqlite3.connect(folder / "run_guard.sqlite3")) as owner, owner:
+        owner.execute("BEGIN IMMEDIATE")
+        with pytest.raises(Problem, match="already active"):
+            screening_eval.run()
 
 
 @pytest.fixture
@@ -143,13 +198,54 @@ def test_jev_compatibility_fails_when_a_rubric_answer_is_missing(
 
 def test_jev_validation_waits_for_human_labels(tmp_path, monkeypatch, judge_settings):
     monkeypatch.setattr(
-        screening_eval, "load_json", lambda _: [{"id": "pending", "state": {}, "labels": None}]
+        screening_eval,
+        "load_json",
+        lambda _: [
+            {
+                "id": "pending",
+                "state": {
+                    "requirements": ["SQL"],
+                    "evidence": [],
+                    "questions": ["How did you use SQL?"],
+                },
+                "labels": None,
+            }
+        ],
     )
     monkeypatch.setattr(
         screening_eval, "judge_scores", lambda *_: pytest.fail("Paid judge request sent")
     )
     with pytest.raises(Problem, match="awaiting human rubric labels"):
         screening_eval.run_judge(judge_settings, Namespace(compatibility=False), tmp_path, {}, [])
+
+
+def test_jev_holdout_contradicts_distinct_case_count_when_contexts_repeat(
+    tmp_path, monkeypatch, judge_settings
+):
+    holdout = [
+        {
+            "id": f"case-{index}",
+            "state": {"requirements": ["SQL"], "evidence": [], "questions": ["Same question"]},
+            "labels": {"relevance": 4 if index < 15 else 2, "usefulness": 4 if index < 15 else 2},
+        }
+        for index in range(30)
+    ]
+    monkeypatch.setattr(screening_eval, "load_json", lambda _: holdout)
+    monkeypatch.setattr(screening_eval, "judge_scores", lambda *_: pytest.fail("Paid request sent"))
+    with pytest.raises(Problem, match="distinct human-labeled contexts"):
+        screening_eval.run_judge(judge_settings, Namespace(compatibility=False), tmp_path, {}, [])
+
+
+def test_numbered_labels_cannot_be_sent_inside_held_out_state():
+    with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
+        HoldoutContext.model_validate(
+            {
+                "requirements": ["SQL"],
+                "evidence": [],
+                "questions": ["How did you use SQL?"],
+                "labels": {"relevance": 5},
+            }
+        )
 
 
 def test_jev_no_cap_blocks_before_catalog_lookup(tmp_path, monkeypatch, judge_settings):
@@ -203,14 +299,19 @@ def test_jev_timeout_persists_reservation_and_blocks_resend(tmp_path, monkeypatc
     assert calls == [JEV_SNAPSHOT.slug]
 
 
+@pytest.mark.parametrize("invalid_holdout", [False, True])
 def test_interview_threshold_includes_failed_and_pending_cases(
-    tmp_path, monkeypatch, judge_settings
+    tmp_path, monkeypatch, judge_settings, invalid_holdout
 ):
     cases = [EvalCase.model_validate(data) for data in load_json(DATA / "screening_cases.json")[:2]]
     holdout = [
         {
             "id": f"holdout-{index}",
-            "state": {"expected": score},
+            "state": {
+                "requirements": [f"Skill {index}"],
+                "evidence": [],
+                "questions": [f"Rating {score}"],
+            },
             "labels": {"relevance": score, "usefulness": score},
         }
         for index, score in enumerate([5, 1] * 15)
@@ -222,7 +323,11 @@ def test_interview_threshold_includes_failed_and_pending_cases(
     )
 
     def score(state, *_):
-        expected = state.get("expected", 5)
+        if invalid_holdout and state["requirements"] == ["Skill 0"]:
+            return {}
+        if invalid_holdout and not state["questions"]:
+            pytest.fail("Interview grading started before all holdout responses validated")
+        expected = int(state["questions"][0][-1]) if state["questions"] else 5
         return {"relevance": expected, "usefulness": expected}
 
     monkeypatch.setattr(screening_eval, "judge_scores", score)
@@ -234,7 +339,13 @@ def test_interview_threshold_includes_failed_and_pending_cases(
     }
     args = Namespace(compatibility=False)
     result = screening_eval.run_judge(judge_settings, args, tmp_path, records, cases)
+    if invalid_holdout:
+        assert result["holdout_valid_cases"] == 29
+        assert result["holdout_structured_outputs"] == "fail"
+        assert result["interview_quality"] == "unverified"
+        return
     assert result["holdout_valid_cases"] == 30
+    assert result["holdout_structured_outputs"] == "pass"
     assert result["interview_expected_cases"] == 2
     assert result["interview_valid_cases"] == result["interview_pass_cases"] == 1
     assert result["interview_pending_cases"] == 1
@@ -243,6 +354,7 @@ def test_interview_threshold_includes_failed_and_pending_cases(
     result = screening_eval.run_judge(judge_settings, args, tmp_path, records, cases)
     assert result["interview_pass_rate"] == 0.5
     assert result["interview_quality"] == "fail"
+    assert result["interview_structured_outputs"] == "fail"
 
 
 def test_approved_budget_persists_reservations_and_spend(tmp_path):
@@ -358,8 +470,20 @@ def test_qualification_f1_penalizes_missing_and_unexpected_evidence():
 
 def test_jev_agreement_counts_missing_answers_as_disagreement():
     cases = [
-        Holdout(id="passed", state={}, labels={"relevance": 4, "usefulness": 5}),
-        Holdout(id="failed", state={}, labels={"relevance": 1, "usefulness": 2}),
+        Holdout(
+            id="passed",
+            state=HoldoutContext(
+                requirements=["SQL"], evidence=[], questions=["How did you use SQL?"]
+            ),
+            labels={"relevance": 4, "usefulness": 5},
+        ),
+        Holdout(
+            id="failed",
+            state=HoldoutContext(
+                requirements=["SQL"], evidence=[], questions=["What is your favorite color?"]
+            ),
+            labels={"relevance": 1, "usefulness": 2},
+        ),
     ]
     complete = {
         "passed": {"relevance": 4, "usefulness": 4},

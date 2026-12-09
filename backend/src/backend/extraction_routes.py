@@ -39,7 +39,11 @@ async def autofill(job: Job, request: Request, response: Response, db: Db, *, st
     def process():
         client.headers()
         text = extract_text(resume)
-        with quota.reserve(peer=digest(peer), job_id=job_id):
+        with quota.reserve(
+            peer=digest(peer),
+            job_id=job_id,
+            free=client.settings.openrouter_extraction_model.endswith(":free"),
+        ):
             result = extract(
                 client, text, Extraction, synthetic=synthetic, record=request.app.state.ai_record
             )

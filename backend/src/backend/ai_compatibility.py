@@ -1,3 +1,6 @@
+import json
+from dataclasses import asdict
+
 from pydantic import ValidationError
 from screening_agent.assessment import Assessment
 
@@ -5,7 +8,7 @@ from backend.ai_telemetry import Measurement
 from backend.config import Settings
 from backend.errors import Problem
 from backend.extraction import Extraction, Qualifications, digits, extract
-from backend.openrouter import OpenRouter
+from backend.openrouter import Completion, OpenRouter
 
 GET_JOB = {
     "type": "function",
@@ -36,7 +39,7 @@ def force(name: str) -> dict[str, object]:
     return {"type": "function", "function": {"name": name}}
 
 
-def screening_round_trip(router: OpenRouter) -> str:
+def screening_round_trip(router: OpenRouter) -> tuple[Completion, Completion]:
     settings = router.settings
     messages: list[dict[str, object]] = [
         {"role": "system", "content": "Assess the synthetic applicant's documented skills."},
@@ -80,12 +83,13 @@ def screening_round_trip(router: OpenRouter) -> str:
     if len(calls) != 1 or calls[0].function.name != "submit_assessment":
         raise ValueError("Expected one assessment submission tool call.")
     Assessment.model_validate_json(calls[0].function.arguments)
-    return f"{second.model} on {second.provider or 'unreported provider'}"
+    return first, second
 
 
 def main() -> None:
-    router = OpenRouter(Settings())
-    print(f"OpenRouter daily free allowance (or configured safety default): {router.daily_limit()}")
+    router = OpenRouter.for_evaluation(Settings())
+    if router.settings.uses_free_model():
+        print(f"OpenRouter daily free allowance: {router.daily_limit()}")
     failures = 0
     for schema in (Extraction, Qualifications):
         try:
@@ -99,16 +103,18 @@ def main() -> None:
                 or digits(result.phone or "") != "12025550147"
             ):
                 raise ValueError
-            model_call = measurements[-1]
-            print(
-                f"{schema.__name__}: valid structured response from {model_call.model} on {model_call.provider}"
-            )
+            print(json.dumps({"probe": schema.__name__, **asdict(measurements[-1])}))
         except (ValueError, Problem) as error:
             status = f" HTTP {error.status}" if isinstance(error, Problem) else ""
             print(f"{schema.__name__}: verification failed{status}")
             failures += 1
     try:
-        print(f"Screening tool round trip: {screening_round_trip(router)}")
+        for i, reply in enumerate(screening_round_trip(router), 1):
+            print(
+                json.dumps(
+                    {"probe": f"screening_tool_{i}", **reply.model_dump(exclude={"choices"})}
+                )
+            )
     except (ValidationError, ValueError, Problem) as error:
         status = f" HTTP {error.status}" if isinstance(error, Problem) else ""
         print(f"Screening tool round trip: verification failed{status}")

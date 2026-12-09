@@ -6,18 +6,19 @@ import httpx
 import pytest
 from backend.ai_quota import Quota
 from backend.ai_telemetry import Measurement, recorder
-from backend.config import NEMOTRON_FREE, Settings
+from backend.config import LUNA, NEMOTRON_FREE, Settings
 from backend.db import Base, engine_for, utcnow
 from backend.decisions import judge_request
 from backend.errors import Problem
 from backend.extraction import Extraction, Fact, Qualifications, extract, validate_sources
+from backend.offline import scanned_pdf
 from backend.openrouter import OpenRouter, RateLimited, retry_delay
 from backend.resume_text import MAX_DECODED, extract_text
 from backend.resumes import MAX_RESUME_BYTES, Resume, validate_resume
 from docx import Document
 from pydantic import SecretStr
 from pypdf import PdfWriter
-from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject, NumberObject
+from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 from sqlalchemy.orm import sessionmaker
 
 from backend import ai_quota
@@ -135,31 +136,7 @@ def test_parser_rejects_oversized_and_expanded_documents():
 
 
 def test_image_only_pdf_is_accepted_for_manual_intake():
-    writer = PdfWriter()
-    page = writer.add_blank_page(100, 100)
-    image = DecodedStreamObject()
-    image.set_data(b"\xff")
-    image.update(
-        {
-            NameObject("/Type"): NameObject("/XObject"),
-            NameObject("/Subtype"): NameObject("/Image"),
-            NameObject("/Width"): NumberObject(1),
-            NameObject("/Height"): NumberObject(1),
-            NameObject("/ColorSpace"): NameObject("/DeviceGray"),
-            NameObject("/BitsPerComponent"): NumberObject(8),
-        }
-    )
-    page[NameObject("/Resources")] = DictionaryObject(
-        {
-            NameObject("/XObject"): DictionaryObject({NameObject("/Scan"): image}),
-        }
-    )
-    stream = DecodedStreamObject()
-    stream.set_data(b"q 100 0 0 100 0 0 cm /Scan Do Q")
-    page[NameObject("/Contents")] = stream
-    output = BytesIO()
-    writer.write(output)
-    scanned = validate_resume("scanned.pdf", output.getvalue())
+    scanned = validate_resume("scanned.pdf", scanned_pdf())
     with pytest.raises(Problem, match="no readable résumé text"):
         extract_text(scanned)
 
@@ -242,8 +219,8 @@ def test_free_route_errors():
     assert limited.value.retry_after == 17
     assert retry_delay(httpx.Headers({"Retry-After": "invalid"}), now=100) is None
     assert retry_delay(httpx.Headers({"X-RateLimit-Reset": "120000"}), now=100) == 20
-    with pytest.raises(Problem, match="free route"):
-        router.complete("provider/paid", [], synthetic=True, timeout=1, max_tokens=10)
+    with pytest.raises(Problem, match="configured AI route"):
+        router.complete("openrouter/auto", [], synthetic=True, timeout=1, max_tokens=10)
     router = OpenRouter(settings, lambda *_args, **_kwargs: response({}, 503))
     with pytest.raises(Problem, match="unavailable"):
         router.complete(NEMOTRON_FREE, [], synthetic=True, timeout=1, max_tokens=10)
@@ -265,6 +242,98 @@ def test_extraction_model_can_change_without_changing_screening_and_times_out_sa
     assert settings.openrouter_screening_model == NEMOTRON_FREE
 
 
+def test_paid_route_tracks_charges_even_when_the_completion_is_invalid():
+    settings = Settings.isolated()
+    settings.openrouter_extraction_model = LUNA
+    settings.openrouter_extraction_provider = "openai"
+    settings.openrouter_key = SecretStr("app-key")
+    settings.openrouter_eval_key = SecretStr("evaluation-key")
+    records: list[Measurement] = []
+
+    def post(url, **kwargs):
+        assert url.endswith("/v1/chat/completions")
+        assert kwargs["headers"]["Authorization"] == "Bearer evaluation-key"
+        body = kwargs["json"]
+        assert body["model"] == LUNA and "models" not in body
+        assert body["provider"] == {
+            "only": ["openai"],
+            "allow_fallbacks": False,
+            "require_parameters": True,
+        }
+        return response(
+            {
+                "model": "openai/gpt-6-luna",
+                "provider": "OpenAI",
+                "choices": [],
+                "usage": {"prompt_tokens": 100, "completion_tokens": 25, "cost": 0.003},
+            }
+        )
+
+    router = OpenRouter.for_evaluation(settings)
+    router.post = post
+    with pytest.raises(Problem, match="unavailable"):
+        extract(router, "Skills: SQL", Extraction, synthetic=True, record=records.append)
+    assert records[-1].cost == 0.003 and records[-1].status == 503 and records[-1].call_id
+    assert OpenRouter(settings).headers() == {"Authorization": "Bearer app-key"}
+    settings.openrouter_eval_key = settings.openrouter_key
+    with pytest.raises(Problem, match="dedicated"):
+        OpenRouter.for_evaluation(settings)
+
+
+def test_langfuse_error_observations_allow_only_measurements(monkeypatch, caplog):
+    from backend import ai_telemetry
+
+    stored = []
+
+    class Sink:
+        def __init__(self, **_settings):
+            pass
+
+        def create_trace_id(self, *, seed):
+            return seed
+
+        def start_observation(self, **fields):
+            stored.append(fields)
+            return self
+
+        def end(self):
+            raise RuntimeError("Private URL https://storage.invalid/resume TraceCanary")
+
+    monkeypatch.setattr(ai_telemetry, "Langfuse", Sink)
+    settings = Settings.isolated()
+    settings.langfuse_public_key = "public-canary"
+    settings.langfuse_secret_key = SecretStr("secret-canary")
+    settings.langfuse_base_url = "https://telemetry.invalid"
+    settings.openrouter_key = SecretStr("LLM-key-canary")
+
+    def post(_url, **kwargs):
+        assert "TraceCanary" in repr(kwargs["json"])
+        return response({"choices": [], "usage": {"cost": 0.002}, "debug": "RawOutCanary"})
+
+    with pytest.raises(Problem):
+        extract(
+            OpenRouter(settings, post),
+            "TraceCanary\nSkills: SQL",
+            Extraction,
+            synthetic=True,
+            record=recorder(settings),
+            execution_id="test-run",
+        )
+    assert [item["trace_context"]["trace_id"] for item in stored] == ["test-run"] * 2
+    assert all(set(item) == {"name", "trace_context", "metadata"} for item in stored)
+    call = stored[1]["metadata"]
+    assert call["cost"] == 0.002 and call["status"] == 503 and call["call_id"]
+    assert call["duration_ms"] >= 0
+    for canary in (
+        "TraceCanary",
+        "RawOutCanary",
+        "LLM-key-canary",
+        "secret-canary",
+        "storage.invalid",
+    ):
+        assert canary not in repr(stored) and canary not in caplog.text
+
+
 def test_real_route_requires_a_verified_model_provider_and_private_routing():
     settings = Settings.isolated()
     settings.openrouter_key = SecretStr("synthetic")
@@ -279,6 +348,9 @@ def test_real_route_requires_a_verified_model_provider_and_private_routing():
     with pytest.raises(Problem, match="applicant data"):
         router.complete(NEMOTRON_FREE, [], synthetic=False, timeout=1, max_tokens=10)
     settings.openrouter_verified_provider = settings.openrouter_provider
+    with pytest.raises(Problem, match="applicant data"):
+        router.complete(NEMOTRON_FREE, [], synthetic=False, timeout=1, max_tokens=10)
+    settings.openrouter_privacy_verified = True
     with pytest.raises(Problem, match="applicant data"):
         router.complete(
             NEMOTRON_FREE, [], synthetic=False, timeout=1, max_tokens=10, schema=Extraction

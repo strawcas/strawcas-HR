@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, TypeAdapter, ValidationErr
 from backend.ai_telemetry import Measurement, Record, discard
 from backend.audit import new_id
 from backend.errors import Problem
-from backend.openrouter import OpenRouter
+from backend.openrouter import InvalidCompletion, OpenRouter
 from backend.resume_text import minimized_text
 
 EMAIL_FIELD = TypeAdapter(EmailStr)
@@ -197,6 +197,8 @@ def extract[T: Qualifications](
         return result
     except Problem as error:
         status = error.status
+        if isinstance(error, InvalidCompletion):
+            usage = error.usage
         raise
     except (ValidationError, ValueError):
         status = 503
@@ -218,5 +220,6 @@ def extract[T: Qualifications](
                 usage.cost if usage else None,
                 status,
                 provider,
+                new_id(),
             )
         )

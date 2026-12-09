@@ -58,7 +58,9 @@ class Quota:
         self.settings = settings
 
     @contextmanager
-    def reserve(self, *, peer: str | None = None, job_id: str | None = None) -> Iterator[None]:
+    def reserve(
+        self, *, peer: str | None = None, job_id: str | None = None, free: bool | None = None
+    ) -> Iterator[None]:
         now = utcnow()
         with self.factory.begin() as db:
             shared = guard(db)
@@ -69,16 +71,14 @@ class Quota:
                 delete(ModelRequest).where(ModelRequest.requested_at < now - timedelta(days=1))
             )
             settings = self.settings
-            check_window(db, now, 60, min(FREE_PER_MINUTE, settings.openrouter_requests_per_minute))
-            check_window(
-                db,
-                now,
-                86400,
-                min(
-                    settings.openrouter_requests_per_24_hours,
-                    settings.openrouter_free_account_daily_limit,
-                ),
-            )
+            minute = settings.openrouter_requests_per_minute
+            day = settings.openrouter_requests_per_24_hours
+            free_route = settings.uses_free_model() if free is None else free
+            if free_route:
+                minute = min(minute, FREE_PER_MINUTE)
+                day = min(day, settings.openrouter_free_account_daily_limit)
+            check_window(db, now, 60, minute)
+            check_window(db, now, 86400, day)
             if peer:
                 check_window(db, now, 600, 4, ModelRequest.peer == peer)
             if job_id:

@@ -41,7 +41,8 @@ def snapshot(settings: Settings) -> dict[str, int | str]:
     return {
         "model": settings.openrouter_screening_model,
         "extraction_model": settings.openrouter_extraction_model,
-        "provider": settings.openrouter_provider,
+        "provider": settings.provider_for(extraction=False),
+        "extraction_provider": settings.provider_for(extraction=True),
         "elapsed_seconds": settings.screening_max_elapsed_seconds,
         "active_seconds": settings.screening_max_active_seconds,
         "model_timeout": settings.screening_model_timeout_seconds,
@@ -130,8 +131,8 @@ def start(
     return execution
 
 
-def reconcile_one(db: Session, settings: Settings) -> bool:
-    pending = db.execute(
+def reconcile_one(db: Session, settings: Settings, application_id: str | None = None) -> bool:
+    query = (
         select(Application.id, Job.organization_id)
         .join(Job)
         .where(
@@ -139,7 +140,10 @@ def reconcile_one(db: Session, settings: Settings) -> bool:
         )
         .order_by(Application.created_at)
         .limit(1)
-    ).first()
+    )
+    if application_id is not None:
+        query = query.where(Application.id == application_id)
+    pending = db.execute(query).first()
     if pending is None:
         return False
     application_id, org = pending

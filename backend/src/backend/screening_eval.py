@@ -1,14 +1,17 @@
 import argparse
 import hashlib
 import json
+import sqlite3
 from collections import Counter
+from collections.abc import Callable
+from contextlib import closing
 from math import ceil
 from pathlib import Path
 from time import monotonic, sleep
 from typing import TypedDict
 
 import httpx
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field, StrictInt
 from sqlalchemy import inspect, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import sessionmaker
@@ -31,7 +34,7 @@ from backend.job_models import Publication
 from backend.jobs import new_job
 from backend.maintenance import development_target
 from backend.offline import OfflineStorage
-from backend.openrouter import ROOT, OpenRouter, RateLimited
+from backend.openrouter import ROOT, CreditsUnavailable, OpenRouter, RateLimited
 from backend.resume_text import extract_text
 from backend.resumes import Resume
 from backend.screening_models import ScreeningRun, Status
@@ -42,10 +45,18 @@ DATA = Path("data/evals")
 OUTCOMES = ("supported", "documented_gap", "insufficient_evidence")
 
 
+class HoldoutContext(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    requirements: list[str] = Field(min_length=1)
+    evidence: list[str]
+    questions: list[str] = Field(min_length=1)
+
+
 class Holdout(BaseModel):
     id: str
-    state: dict[str, object]
-    labels: dict[str, int] | None
+    state: HoldoutContext
+    labels: dict[str, StrictInt] | None
 
 
 class AgreementResult(TypedDict):
@@ -96,11 +107,19 @@ def grade(cases: list[EvalCase], records: dict) -> dict[str, object]:
     extraction_times: list[float] = []
     screening_times: list[float] = []
     queue_times: list[float] = []
+    observed = {"extraction": Counter(), "screening": Counter()}
     for case in cases:
         row = records.get(case.id, {})
         extraction = row.get("extraction") or {}
         report = row.get("report") or {}
         statuses[row.get("status", "pending")] += 1
+        for task in observed:
+            for attempt in row.get(f"{task}_calls", []):
+                observed[task]["attempts"] += 1
+                if attempt["cost"] is None:
+                    observed[task]["cost_unavailable"] += 1
+                else:
+                    observed[task]["reported_cost_usd"] += attempt["cost"]
         for field in ("input_tokens", "output_tokens", "cost"):
             if row.get(field) is not None:
                 usage[field] += row[field]
@@ -168,6 +187,7 @@ def grade(cases: list[EvalCase], records: dict) -> dict[str, object]:
         "case_statuses": dict(statuses),
         "extraction_usage": dict(extraction_usage),
         "screening_usage": dict(usage),
+        "chat_billing": {task: dict(counts) for task, counts in observed.items()},
         "valid_results": dict(valid),
         "first_attempt_validity": dict(first_attempts),
         "contacts": dict(contacts),
@@ -229,25 +249,43 @@ def extract_case(case: EvalCase, worker: Worker, quota: Quota, row: dict) -> Res
 
         def observe(measurement: Measurement) -> None:
             if measurement.activity == "openrouter.extraction":
-                row["extraction_usage"] = {
-                    "model": measurement.model,
-                    "provider": measurement.provider,
-                    "input_tokens": measurement.input_tokens,
-                    "output_tokens": measurement.output_tokens,
-                    "cost": measurement.cost,
-                }
+                record_call(row, "extraction", measurement)
 
-        with quota.reserve():
-            first = "extraction_first_attempt_valid" not in row
-            row["extraction_first_attempt_valid"] = False
-            extracted = extract(worker.router, text, Extraction, synthetic=True, record=observe)
-            row["extraction_first_attempt_valid"] = first
-        row.update(extraction=extracted.model_dump(), extraction_seconds=monotonic() - started)
+        try:
+            with quota.reserve(
+                free=worker.router.settings.openrouter_extraction_model.endswith(":free")
+            ):
+                extracted = extract(worker.router, text, Extraction, synthetic=True, record=observe)
+        finally:
+            row["extraction_seconds"] = row.get("extraction_seconds", 0) + monotonic() - started
+        row["extraction_first_attempt_valid"] = len(row["extraction_calls"]) == 1
+        row["extraction"] = extracted.model_dump()
     return resume
 
 
-def eval_case(case: EvalCase, worker: Worker, quota: Quota, row: dict) -> None:
+def record_call(row: dict, task: str, measurement: Measurement) -> None:
+    attempt = {
+        "model": measurement.model,
+        "provider": measurement.provider,
+        "input_tokens": measurement.input_tokens,
+        "output_tokens": measurement.output_tokens,
+        "cost": measurement.cost,
+        "status": measurement.status,
+    }
+    row.setdefault(f"{task}_calls", []).append(attempt)
+    if task == "extraction":
+        usage = row.setdefault("extraction_usage", {})
+        usage.update(model=measurement.model, provider=measurement.provider)
+        for field in ("input_tokens", "output_tokens", "cost"):
+            if attempt[field] is not None:
+                usage[field] = usage.get(field, 0) + attempt[field]
+
+
+def eval_case(
+    case: EvalCase, worker: Worker, quota: Quota, row: dict, checkpoint: Callable[[], None]
+) -> None:
     resume = extract_case(case, worker, quota, row)
+    checkpoint()
     with worker.factory() as db:
         application = db.scalar(select(Application).where(Application.email == case.email))
         if application is None:
@@ -294,7 +332,16 @@ def eval_case(case: EvalCase, worker: Worker, quota: Quota, row: dict) -> None:
                 )
             )
             db.commit()
-    worker.process_one()
+
+    def observe(measurement: Measurement) -> None:
+        if measurement.activity == "openrouter.screening":
+            record_call(row, "screening", measurement)
+
+    worker.observe = observe
+    try:
+        worker.process_one(pause_on_credits=True, application_id=application_id)
+    finally:
+        worker.observe = discard
     with worker.factory() as db:
         run = db.scalar(select(ScreeningRun).where(ScreeningRun.application_id == application_id))
         if run is None:
@@ -339,15 +386,22 @@ def judge_scores(
         raise Problem(
             409, "The dedicated OpenRouter key needs a verified, non-resetting spending limit."
         )
-    if amount > dollars(info["limit_remaining"]):
-        raise Problem(
-            409, "The next Jev request would exceed the OpenRouter key's remaining budget."
+    remaining = dollars(info["limit_remaining"])
+    effective = info.get("effective_budget") or {}
+    if effective.get("remaining_usd") is not None:
+        remaining = min(remaining, dollars(effective["remaining_usd"]))
+    if amount > remaining:
+        raise CreditsUnavailable(
+            "The next Jev request would exceed the OpenRouter key's remaining budget."
         )
     attempt = budget.reserve(amount)
     billed = False
+    usage_received = None
+    started = monotonic()
 
     def account(usage: DecisionsUsage):
-        nonlocal billed
+        nonlocal billed, usage_received
+        usage_received = usage
         if usage.cost is None:
             raise Problem(409, "Reconcile the Jev request in OpenRouter activity before resuming.")
         budget.settle(attempt, dollars(usage.cost))
@@ -355,10 +409,20 @@ def judge_scores(
 
     try:
         decision = judge_request(model=model.slug, key=key, state=state, on_usage=account)
+    except (CreditsUnavailable, RateLimited):
+        budget.settle(attempt, 0)
+        raise
     except Problem as error:
         if billed and error.status == 503:
             return {}
         raise
+    finally:
+        budget.measure(
+            attempt,
+            int((monotonic() - started) * 1000),
+            usage_received.input_tokens if usage_received else None,
+            usage_received.output_tokens if usage_received else None,
+        )
     return decision.scores()
 
 
@@ -383,10 +447,27 @@ def agreement(holdout: list[Holdout], answers: dict[str, dict]) -> dict[str, Agr
         report[dimension] = {
             "agreement": accuracy,
             "recall": recalls,
-            "counts": dict(counts),
+            "counts": {
+                f"{expected}_{actual}": counts[f"{expected}_{actual}"]
+                for expected in ("pass", "fail")
+                for actual in ("pass", "fail", "missing")
+            },
             "passed": accuracy >= 0.90 and min(recalls.values()) >= 0.85,
         }
     return report
+
+
+def judge_usage(budget: EvaluationBudget) -> dict[str, object]:
+    calls = budget.measurements()
+    return {
+        "budget_usd": budget.totals(),
+        "judge_latency_p95_seconds": p95([duration / 1000 for duration, _, _ in calls]),
+        "judge_tokens": {
+            "input": sum(input_tokens or 0 for _, input_tokens, _ in calls),
+            "output": sum(output_tokens or 0 for _, _, output_tokens in calls),
+            "unavailable": sum(input_tokens is None for _, input_tokens, _ in calls),
+        },
+    }
 
 
 def run_judge(
@@ -427,16 +508,36 @@ def run_judge(
         return {
             "judge_model": model.slug,
             "compatibility": smoke_scores,
-            "budget_usd": budget.totals(),
+            **judge_usage(budget),
         }
     holdout = [Holdout.model_validate(row) for row in load_json(DATA / "jev_holdout.json")]
-    if len(holdout) < 30 or any(
-        case.labels is None
-        or case.labels.keys() != RUBRIC.keys()
-        or not all(1 <= score <= 5 for score in case.labels.values())
-        for case in holdout
+    if (
+        len(holdout) < 30
+        or len({case.id for case in holdout}) != len(holdout)
+        or any(
+            case.labels is None
+            or case.labels.keys() != RUBRIC.keys()
+            or not all(1 <= score <= 5 for score in case.labels.values())
+            for case in holdout
+        )
     ):
         raise Problem(409, "The Jev holdout is awaiting human rubric labels.")
+    contexts = {
+        tuple(
+            tuple(sorted(normalized(value) for value in group))
+            for group in (
+                case.state.requirements,
+                case.state.evidence,
+                case.state.questions,
+            )
+        )
+        for case in holdout
+    }
+    if len(contexts) != len(holdout):
+        raise Problem(
+            409,
+            "The Jev holdout needs at least 30 distinct human-labeled contexts with no duplicates.",
+        )
     for dimension in RUBRIC:
         pass_count = sum(
             case.labels is not None and case.labels[dimension] >= 4 for case in holdout
@@ -453,25 +554,45 @@ def run_judge(
             409, "The human-labeled holdout or rubric changed. Start a new evaluation run."
         )
     save_json(validation_path, heldout)
-    holdout_answers = {case.id: cached("holdout", case.state) for case in holdout}
+    holdout_answers = {}
+    paused = None
+    for case in holdout:
+        try:
+            holdout_answers[case.id] = cached("holdout", case.state.model_dump())
+        except (CreditsUnavailable, RateLimited) as error:
+            paused = error.detail
+            break
     validation = agreement(holdout, holdout_answers)
+    holdout_valid = sum(answers.keys() == RUBRIC.keys() for answers in holdout_answers.values())
     report: dict[str, object] = {
         "judge_model": model.slug,
         "holdout": validation,
-        "holdout_valid_cases": sum(
-            answers.keys() == RUBRIC.keys() for answers in holdout_answers.values()
-        ),
+        "holdout_valid_cases": holdout_valid,
         "holdout_expected_cases": len(holdout),
+        "holdout_pending_cases": len(holdout) - len(holdout_answers),
+        "holdout_structured_outputs": (
+            "unverified" if paused else "pass" if holdout_valid == len(holdout) else "fail"
+        ),
         "interview_expected_cases": len(cases),
     }
-    if not all(result["passed"] for result in validation.values()):
-        return report | {"interview_quality": "unverified", "budget_usd": budget.totals()}
+    if paused:
+        report["paused"] = paused
+    if holdout_valid != len(holdout) or not all(result["passed"] for result in validation.values()):
+        return report | {
+            "interview_quality": "unverified",
+            "interview_structured_outputs": "unverified",
+            **judge_usage(budget),
+        }
     accepted = 0
     valid = 0
-    pending = 0
+    scored = 0
+    terminal_without_assessment = 0
     for case in cases:
         record = records.get(case.id, {})
-        pending += record.get("status") not in (Status.COMPLETED, Status.FAILED)
+        if record.get("status") in (Status.COMPLETED, Status.FAILED) and not record.get("report"):
+            terminal_without_assessment += 1
+    for case in cases:
+        record = records.get(case.id, {})
         assessment = record.get("report")
         if not assessment:
             continue
@@ -480,18 +601,27 @@ def run_judge(
             "evidence": assessment["evidence"],
             "questions": assessment["findings"]["interview_questions"],
         }
-        answers = cached(case.id, state)
+        try:
+            answers = cached(case.id, state)
+        except (CreditsUnavailable, RateLimited) as error:
+            report["paused"] = error.detail
+            break
+        scored += 1
         if answers.keys() == RUBRIC.keys():
             valid += 1
             accepted += all(value >= 4 for value in answers.values())
     pass_rate = ratio(accepted, len(cases))
+    pending = len(cases) - scored - terminal_without_assessment
     return report | {
         "interview_pass_cases": accepted,
         "interview_valid_cases": valid,
         "interview_pending_cases": pending,
         "interview_pass_rate": pass_rate,
+        "interview_structured_outputs": (
+            "unverified" if pending else "pass" if valid == len(cases) else "fail"
+        ),
         "interview_quality": "unverified" if pending else ("pass" if pass_rate >= 0.90 else "fail"),
-        "budget_usd": budget.totals(),
+        **judge_usage(budget),
     }
 
 
@@ -502,7 +632,7 @@ def run() -> None:
     parser.add_argument("--compatibility", action="store_true")
     parser.add_argument("--extraction-only", action="store_true")
     parser.add_argument(
-        "--case-limit", type=int, help="Run a bounded number of free cases in this invocation."
+        "--case-limit", type=int, help="Run a bounded number of cases in this invocation."
     )
     parser.add_argument(
         "--run-id",
@@ -515,7 +645,7 @@ def run() -> None:
     )
     args = parser.parse_args()
     if args.extraction_only and args.judge:
-        parser.error("Extraction-only evaluation uses the free model and deterministic metrics.")
+        parser.error("Extraction-only evaluation uses deterministic metrics without Jev.")
     if args.case_limit is not None and args.case_limit < 1:
         parser.error("The case limit must be positive.")
     cases = [EvalCase.model_validate(case) for case in load_json(DATA / "screening_cases.json")]
@@ -527,12 +657,24 @@ def run() -> None:
         "extraction": settings.openrouter_extraction_model,
         "screening": settings.openrouter_screening_model,
         "judge": settings.openrouter_judge_model,
-        "provider": settings.openrouter_provider,
+        "extraction_provider": settings.provider_for(extraction=True),
+        "screening_provider": settings.provider_for(extraction=False),
         "cases": hashlib.sha256((DATA / "screening_cases.json").read_bytes()).hexdigest(),
     }
     signature = hashlib.sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()[:12]
     folder = Path(".screening-eval") / (args.run_id or signature)
     folder.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(folder / "run_guard.sqlite3", timeout=0)) as lock, lock:
+        try:
+            lock.execute("BEGIN IMMEDIATE")
+        except sqlite3.OperationalError as error:
+            if error.sqlite_errorcode != sqlite3.SQLITE_BUSY:
+                raise
+            raise Problem(409, "This evaluation run is already active.") from None
+        evaluate(settings, args, folder, manifest, cases)
+
+
+def evaluate(settings: Settings, args, folder: Path, manifest: dict, cases: list[EvalCase]) -> None:
     manifest_path = folder / "manifest.json"
     if manifest_path.exists() and load_json(manifest_path) != manifest:
         raise Problem(
@@ -544,9 +686,10 @@ def run() -> None:
     if args.judge and args.compatibility:
         print(json.dumps(run_judge(settings, args, folder, records, cases), indent=2))
         return
-    router = OpenRouter(settings)
+    router = OpenRouter.for_evaluation(settings)
     router.headers()
-    settings.openrouter_free_account_daily_limit = router.daily_limit()
+    if settings.uses_free_model():
+        settings.openrouter_free_account_daily_limit = router.daily_limit()
     engine = engine_for(Settings.isolated((folder / "screening.sqlite3").resolve()).database_url)
     Base.metadata.create_all(engine)
     factory = sessionmaker(engine, expire_on_commit=False)
@@ -590,6 +733,11 @@ def run() -> None:
                 ).data
     try:
         attempted = 0
+        blocked = None
+
+        def checkpoint() -> None:
+            save_json(path, records)
+
         for case in cases:
             row = records.setdefault(case.id, {})
             if row.get("status") in (Status.COMPLETED, Status.FAILED):
@@ -604,19 +752,44 @@ def run() -> None:
                     extract_case(case, worker, worker.quota, row)
                     row["status"] = "extracted"
                 else:
-                    eval_case(case, worker, worker.quota, row)
-            except RateLimited:
+                    eval_case(case, worker, worker.quota, row, checkpoint)
+            except (RateLimited, CreditsUnavailable) as error:
+                row.update(status=Status.PENDING)
+                blocked = error.detail
                 break
             except Problem as error:
                 row.update(status=Status.FAILED, error=error.detail)
             finally:
-                save_json(path, records)
+                checkpoint()
+            if row.get("status") in (None, Status.PENDING, Status.RUNNING):
+                blocked = row.get("error") or "Screening will resume from the saved execution."
+                break
         report = grade(cases, records)
         report["quota_scope"] = (
             "shared development database" if quota_engine else "isolated evaluation database"
         )
+        if blocked:
+            report["paused"] = blocked
         if args.judge:
-            report["judge"] = run_judge(settings, args, folder, records, cases)
+            pending = sum(
+                records.get(case.id, {}).get("status") not in (Status.COMPLETED, Status.FAILED)
+                for case in cases
+            )
+            try:
+                report["judge"] = (
+                    {"interview_quality": "unverified", "interview_pending_cases": pending}
+                    if pending
+                    else run_judge(settings, args, folder, records, cases)
+                )
+            except Problem as error:
+                report["judge"] = {
+                    "interview_quality": "unverified",
+                    "blocked": error.detail,
+                }
+                save_json(folder / "report.json", report)
+                print(json.dumps(report, indent=2))
+                raise
+        save_json(folder / "report.json", report)
         print(json.dumps(report, indent=2))
     finally:
         engine.dispose()

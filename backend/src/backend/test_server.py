@@ -13,7 +13,7 @@ from backend.api import create_app
 from backend.config import NEMOTRON_FREE, Settings
 from backend.db import Base
 from backend.eval_fixtures import EvalCase, make_resume
-from backend.offline import OfflineAuth, OfflineStorage, demo_staff
+from backend.offline import OfflineAuth, OfflineStorage, demo_staff, scanned_pdf
 from backend.openrouter import OpenRouter
 from backend.resumes import MIME
 from backend.screening_worker import Worker
@@ -84,7 +84,9 @@ def offline_model(url: str, **kwargs) -> httpx.Response:
     )
 
 
-def screening_resume(kind: Literal["pdf", "docx"]) -> Response:
+def screening_resume(kind: Literal["pdf", "docx", "scanned"]) -> Response:
+    if kind == "scanned":
+        return Response(scanned_pdf(), media_type=MIME["pdf"])
     case = EvalCase(
         id="browser-screening",
         kind=kind,
