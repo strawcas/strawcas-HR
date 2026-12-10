@@ -17,6 +17,7 @@ from backend.demo_routes import router as demo_router
 from backend.errors import Problem
 from backend.extraction_routes import router as extraction_router
 from backend.forms import RateLimit
+from backend.hostinger_smtp import HostingerSMTP, SendConfirmation
 from backend.job_routes import router as jobs_router
 from backend.openrouter import OpenRouter, RateLimited
 from backend.pipeline_routes import router as pipeline_router
@@ -33,6 +34,7 @@ def create_app(
     *,
     openrouter: OpenRouter | None = None,
     ai_record: Record | None = None,
+    send_demo_confirmation: SendConfirmation | None = None,
 ) -> FastAPI:
     engine = engine_for(settings.database_url) if settings.database_url else None
 
@@ -55,6 +57,9 @@ def create_app(
     )
     app.state.demo_rate_limit = RateLimit(
         settings.demo_submission_limit, settings.demo_submission_window_seconds
+    )
+    app.state.send_demo_confirmation = (
+        send_demo_confirmation or HostingerSMTP(settings).send_confirmation
     )
     app.state.openrouter = openrouter or OpenRouter(settings)
     app.state.ai_record = ai_record or recorder(settings)

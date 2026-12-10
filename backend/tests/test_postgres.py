@@ -177,6 +177,31 @@ def test_demo_request_table_access_and_uniqueness(pg_app):
 
 
 @pytest.mark.postgres
+def test_concurrent_demo_posts_send_once(pg_app, monkeypatch):
+    confirmations: list[str] = []
+    monkeypatch.setattr(pg_app.state, "send_demo_confirmation", confirmations.append)
+    request = {
+        "full_name": "Demo Contact",
+        "company_name": "Example Studio",
+        "company_size": "11-50",
+        "job_title": "Recruiter",
+    }
+    email = "concurrent-demo@example.com"
+    with TestClient(pg_app) as client:
+
+        def post(address: str):
+            return client.post("/api/demo-requests", json={**request, "work_email": address})
+
+        first, second = together(lambda: post(email), lambda: post(f"  {email.upper()}  "))
+    assert first.status_code == second.status_code == 202
+    assert first.json() == second.json()
+    assert len(confirmations) == 1 and confirmations[0].casefold() == email
+    with pg_app.state.session_factory() as db:
+        saved = db.scalars(select(DemoRequest).where(DemoRequest.work_email == email)).one()
+        assert saved.confirmation_status == Confirmation.ACCEPTED
+
+
+@pytest.mark.postgres
 def test_screening_migration_preserves_legacy_application_and_requires_opt_in(pg_app):
     path = f"/api/applications/{LEGACY_APPLICANT}/screening"
     with TestClient(pg_app) as client:

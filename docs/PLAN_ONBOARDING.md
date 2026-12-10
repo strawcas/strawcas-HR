@@ -37,9 +37,9 @@ Connect the submission service to an injectable SMTP client. Use certificate-val
 
 After the insert commits, attempt the confirmation once within the request. Record whether SMTP accepted it or delivery could not be confirmed. An interruption can leave the status pending for owner inspection. A failed or indeterminate send still returns the saved-request receipt, and a resubmission does not send again. Log only a sanitized failure category and an internal request ID.
 
-- [ ] `npm run check:python` passes with stub SMTP. Tests inspect the sender, one recipient, and confirmation body. With file-backed SQLite, the stub sees the committed row from a separate database connection. A failed commit returns `503` and produces zero send attempts.
-- [ ] `npm run check:postgres` passes with two concurrent POSTs for the same normalized email. Both get `202`, one row exists, and SMTP is called once.
-- [ ] Offline tests simulate SMTP rejection and timeout. The saved row remains available to the owner, the browser receives the same receipt, and a retry creates neither a second row nor a second send attempt. With no SMTP credentials configured, the application and the offline suite still start, and an accepted demo request can still be saved.
+- [x] `npm run check:python` passes with stub SMTP. Tests inspect the sender, one recipient, and confirmation body. With file-backed SQLite, the stub sees the committed row from a separate database connection. A failed commit returns `503` and produces zero send attempts.
+- [x] `npm run check:postgres` passes with two concurrent POSTs for the same normalized email. Both get `202`, one row exists, and SMTP is called once.
+- [x] Offline tests simulate SMTP rejection and timeout. The saved row remains available to the owner, the browser receives the same receipt, and a retry creates neither a second row nor a second send attempt. With no SMTP credentials configured, the application and the offline suite still start, and an accepted demo request can still be saved.
 
 ## Phase 4 — Build the landing page and connect the form
 

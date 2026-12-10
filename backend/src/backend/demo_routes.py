@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, EmailStr, StringConstraints, ValidationError, field_validator
 from pydantic_core import from_json
 
-from backend.demo_requests import save_request
+from backend.demo_requests import submit_request
 from backend.dependencies import Db
 from backend.forms import bounded_body
 
@@ -78,5 +78,7 @@ async def submit_demo_request(request: Request, db: Db) -> dict[str, str] | JSON
         return JSONResponse({"detail": CHECK_FIELDS, "fields": fields}, status_code=422)
     record: dict[str, object] = form.model_dump()
     record["work_email"] = form.work_email.casefold()
-    await run_in_threadpool(save_request, db, record)
+    await run_in_threadpool(
+        submit_request, db, record, form.work_email, request.app.state.send_demo_confirmation
+    )
     return {"message": RECEIPT}

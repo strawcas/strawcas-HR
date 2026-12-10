@@ -30,6 +30,12 @@ class Settings(BaseSettings):
     submission_window_seconds: int = 600
     demo_submission_limit: PositiveInt = 5
     demo_submission_window_seconds: PositiveInt = 600
+    smtp_host: str = "smtp.hostinger.com"
+    smtp_port: PositiveInt = 465
+    smtp_username: str = ""
+    smtp_password: SecretStr = SecretStr("")
+    smtp_use_ssl: bool = True
+    smtp_timeout_seconds: PositiveInt = 10
     openrouter_key: SecretStr = SecretStr("")
     openrouter_eval_key: SecretStr = SecretStr("")
     openrouter_extraction_model: str = LUNA
