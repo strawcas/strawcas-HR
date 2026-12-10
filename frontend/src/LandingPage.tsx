@@ -20,9 +20,6 @@ import {
   WORKFLOW_LINK,
 } from './publicPaths'
 
-const overviewImage = '/previews/recruitment-overview.png'
-const pipelineImage = '/previews/recruitment-pipeline.png'
-
 const features = [
   {
     title: 'Publish jobs',
@@ -116,34 +113,22 @@ export default function LandingPage() {
               </Link>
             </div>
           </div>
-          <figure className="min-w-0">
-            <div className="overflow-hidden rounded-xl border border-[#cfc2a9] bg-surface shadow-[0_16px_36px_#302e2a12]">
-              <div
-                className="flex gap-1.5 border-b border-sand px-4 py-3"
-                aria-hidden="true"
-              >
-                <span className="size-2 rounded-full bg-[#c2af91]" />
-                <span className="size-2 rounded-full bg-[#c2af91]" />
-                <span className="size-2 rounded-full bg-[#c2af91]" />
-              </div>
-              <img
-                src={overviewImage}
-                width={1540}
-                height={780}
-                className="block h-auto w-full min-w-[30rem] sm:min-w-0"
-                alt="Strawcas HR dashboard with active openings, applicant totals, and counts by stage in a sample workspace."
-              />
+          <figure className="min-w-0 overflow-hidden rounded-xl border border-[#cfc2a9] bg-surface shadow-[0_16px_36px_#302e2a12]">
+            <div
+              className="flex gap-1.5 border-b border-sand px-4 py-3"
+              aria-hidden="true"
+            >
+              <span className="size-2 rounded-full bg-[#c2af91]" />
+              <span className="size-2 rounded-full bg-[#c2af91]" />
+              <span className="size-2 rounded-full bg-[#c2af91]" />
             </div>
-            <figcaption className="mt-3 text-sm text-ink">
-              <a
-                href={overviewImage}
-                className="font-semibold underline underline-offset-3"
-                aria-label="View full-size recruitment overview"
-              >
-                Recruitment overview
-              </a>{' '}
-              · Sample workspace
-            </figcaption>
+            <img
+              src="/previews/recruitment-overview.png"
+              width={1540}
+              height={780}
+              className="block h-auto w-full"
+              alt="Strawcas HR dashboard with active openings, applicant totals, and counts by stage."
+            />
           </figure>
         </div>
       </section>
@@ -206,27 +191,15 @@ export default function LandingPage() {
           See which candidates are in review, moving to interview, or waiting on
           a decision.
         </p>
-        <figure className="mt-6">
-          <div className="overflow-hidden rounded-xl border border-sand bg-ivory p-3 sm:p-5">
-            <img
-              src={pipelineImage}
-              width={1212}
-              height={269}
-              loading="lazy"
-              className="block h-auto w-full min-w-[39rem] sm:min-w-0"
-              alt="Recruitment pipeline with sample candidates in Applied, Screening, Interview, Offer, and Hired stages."
-            />
-          </div>
-          <figcaption className="mt-3 text-sm text-taupe">
-            <a
-              href={pipelineImage}
-              className="font-semibold underline underline-offset-3"
-              aria-label="View full-size recruitment pipeline"
-            >
-              Recruitment pipeline
-            </a>{' '}
-            · Sample workspace
-          </figcaption>
+        <figure className="mt-6 rounded-xl border border-sand bg-ivory p-3 sm:p-5">
+          <img
+            src="/previews/recruitment-pipeline.png"
+            width={1212}
+            height={269}
+            loading="lazy"
+            className="block h-auto w-full"
+            alt="Recruitment pipeline with sample candidates in Applied, Screening, Interview, Offer, and Hired stages."
+          />
         </figure>
       </section>
 

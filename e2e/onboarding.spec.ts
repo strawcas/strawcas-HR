@@ -28,7 +28,11 @@ for (const width of [360, 768, 1440]) {
         page.getByRole('heading', { name, exact: true }),
       ).toBeVisible()
     }
-    for (const preview of await page.getByRole('img').all()) {
+    const previews = page.getByRole('main').getByRole('img')
+    await expect(previews).toHaveCount(2)
+    await expect(page.getByText('Sample workspace')).toHaveCount(0)
+    await expect(page.locator('a[href^="/previews/"]')).toHaveCount(0)
+    for (const preview of await previews.all()) {
       await preview.scrollIntoViewIfNeeded()
       await expect(preview).toHaveJSProperty('complete', true)
       expect(

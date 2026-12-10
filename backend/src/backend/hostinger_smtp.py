@@ -1,20 +1,13 @@
 import ssl
 from collections.abc import Callable
 from contextlib import closing
-from email.message import EmailMessage
 from smtplib import SMTP, SMTP_SSL, SMTPException
 from typing import Literal
 
 from backend.config import Settings
+from backend.demo_email import confirmation_email
 
 SENDER = "no-reply@strawcas.online"
-SUBJECT = "We received your Strawcas HR demo request"
-BODY = """Thank you for requesting a Strawcas HR demo.
-
-We received your request and will contact you at this address about the demo.
-
-Strawcas HR
-"""
 ConfirmationFailure = Literal[
     "not_configured", "smtp_error", "connection_error", "timeout", "configuration_error"
 ]
@@ -30,11 +23,7 @@ class HostingerSMTP:
         password = settings.smtp_password.get_secret_value()
         if not settings.smtp_host or not settings.smtp_username or not password:
             return "not_configured"
-        message = EmailMessage()
-        message["From"] = SENDER
-        message["To"] = recipient
-        message["Subject"] = SUBJECT
-        message.set_content(BODY)
+        message = confirmation_email(SENDER, recipient)
         try:
             with closing(self.connect()) as connection:
                 connection.login(settings.smtp_username, password)

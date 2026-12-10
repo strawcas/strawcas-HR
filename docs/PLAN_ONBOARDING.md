@@ -37,6 +37,8 @@ Connect the submission service to an injectable SMTP client. Use certificate-val
 
 After the insert commits, attempt the confirmation once within the request. Record whether SMTP accepted it or delivery could not be confirmed. An interruption can leave the status pending for owner inspection. A failed or indeterminate send still returns the saved-request receipt, and a resubmission does not send again. Log only a sanitized failure category and an internal request ID.
 
+Send a branded HTML confirmation with a Strawcas HR header, a footer explaining why the recipient received it, and an equivalent plain-text alternative.
+
 - [x] `npm run check:python` passes with stub SMTP. Tests inspect the sender, one recipient, and confirmation body. With file-backed SQLite, the stub sees the committed row from a separate database connection. A failed commit returns `503` and produces zero send attempts.
 - [x] `npm run check:postgres` passes with two concurrent POSTs for the same normalized email. Both get `202`, one row exists, and SMTP is called once.
 - [x] Offline tests simulate SMTP rejection and timeout. The saved row remains available to the owner, the browser receives the same receipt, and a retry creates neither a second row nor a second send attempt. With no SMTP credentials configured, the application and the offline suite still start, and an accepted demo request can still be saved.
@@ -44,6 +46,8 @@ After the insert commits, attempt the confirmation once within the request. Reco
 ## Phase 4 — Build the landing page and connect the form
 
 Build the navigation, hero, product features, how-it-works section, interface previews, recruiter benefits, FAQ, Request a Demo section, and footer. Use the existing Playfair Display and Inter fonts, the warm palette, and subtle cat branding. Capture real interface previews from the synthetic workspace, such as the dashboard and pipeline, with descriptive alternatives. Describe published application links, applicant tracking, and recruiter oversight. Describe consent-based AI only with its current availability and privacy restrictions. [Brand and design](BRAND.md) · [Current capabilities](STATUS.md)
+
+Show the dashboard and pipeline previews as static images that fit the viewport.
 
 The form presents the five required fields and optional additional information, with a short reminder to keep applicant details out of the free-text field. Use the shared API client and accessible input labels, field errors, and status announcements. Prevent a second click while a request is pending. Preserve entered values after validation, rate limit, network, or save errors. On `202`, show confirmation that the request was received, without promising that an email arrived.
 
@@ -65,11 +69,11 @@ Create publicly accessible Privacy Policy and Terms of Service pages in the shar
 Run the offline checks before using the designated development Supabase project and test inbox. In the hosted walkthrough, verify the app through its normal browser routes and inspect the resulting row and email. Use controlled offline failures for SMTP rejection and timeout.
 
 - [x] `npm run check` passes without `.env`, network access, or Docker after dependencies are installed. `npm run check:postgres` passes against disposable PostgreSQL, and `npm run build` produces the frontend.
-- [ ] Apply `npm run db:migrate` against the explicitly designated development project. Start `npm run dev`, open the landing page, and submit one synthetic request with the designated test inbox. Confirm the owner can see one row with the expected fields and UTC timestamp in Supabase, and that the inbox receives one confirmation from `no-reply@strawcas.online`.
-- [ ] Resubmit with the same test email and verify the same receipt, one row, and no second confirmation. In the development Supabase Data API, anonymous and ordinary authenticated callers cannot select or insert demo requests directly. The normal public API is how visitors submit.
+- [x] Apply `npm run db:migrate` against the explicitly designated development project. Start `npm run dev`, open the landing page, and submit one synthetic request with the designated test inbox. Verify the saved fields and UTC timestamp in Supabase and confirm delivery from `no-reply@strawcas.online` through the designated inbox.
+- [x] Resubmit with the same test email and verify the same receipt, one preserved row, and no second confirmation. Confirm the development Data API is intentionally disabled and verify that direct PostgreSQL access to demo requests is denied for the anonymous and ordinary authenticated roles. The public demo API accepts submissions.
 - [x] The offline regression suite covers invitation-only staff access, public applications, private résumé access, recruiter decisions, and the current AI opt-in and provider privacy gates. Record verification results, any remaining dependencies, and local setup in `STATUS.md`. Mark criteria only after verification and complete the reviews and commits required by [the development process](PROCESS.md).
 
-The development database is at `0009`. The browser returned the same receipt for the first submission and a replay, and PostgreSQL retained one row with its original values. SMTP acceptance is pending a matching Hostinger sender mailbox. Direct PostgreSQL client access was denied for both roles. The Data API returned `503` (`PGRST002`) before either request reached its authorization check. [Verification record](STATUS.md#onboarding)
+The development database is at `0009`. The browser replay returned the same receipt and PostgreSQL retained the original row. The stub SMTP test verified one send across the initial submission and replay. The developer confirmed live email delivery in a separate test and confirmed that the Supabase Data API is intentionally disabled. Hosted PostgreSQL denied direct table access to both client roles. [Verification record](STATUS.md#onboarding)
 
 ## Dependencies and decisions for review
 

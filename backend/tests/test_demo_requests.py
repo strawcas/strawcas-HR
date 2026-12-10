@@ -134,7 +134,18 @@ def test_smtp_sends_one_confirmation_after_database_commit(tmp_path, monkeypatch
         assert to_addrs == ["Demo@example.com"]
         assert message["To"] == to_addrs[0]
         assert message["Subject"] == "We received your Strawcas HR demo request"
-        assert "Thank you for requesting a Strawcas HR demo." in message.get_content()
+        assert message.get_content_type() == "multipart/alternative"
+        plain = message.get_body(preferencelist=("plain",))
+        styled = message.get_body(preferencelist=("html",))
+        assert plain is not None and styled is not None
+        for part in (plain, styled):
+            body = part.get_content()
+            assert "Demo request received" in body
+            assert "Thank you for requesting a Strawcas HR demo." in body
+            assert "We will contact you at this address about the demo." in body
+            assert "You received this confirmation because" in body
+            assert to_addrs[0] not in body
+        assert '<table role="presentation"' in styled.get_content()
         assert DEMO["full_name"] not in message.as_string()
         assert DEMO["company_name"] not in message.as_string()
         assert DEMO["job_title"] not in message.as_string()
