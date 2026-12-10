@@ -139,3 +139,5 @@ The designated development database reached revision `0009`. The live browser fo
 The development project has the Supabase Data API disabled by design. The backend uses direct PostgreSQL connections through SQLAlchemy. Hosted PostgreSQL denied direct `SELECT` and `INSERT` on `demo_requests` to `anon` and `authenticated`.
 
 The dashboard and pipeline previews are static images without captions or image links. Demo confirmations include a branded HTML header and footer plus an equivalent plain-text alternative.
+
+The landing page pairs the product screenshots with two generated WebP photos. Hero entrances, scroll reveals, and transitions on the demo button, feature cards, and FAQ follow the browser’s reduced-motion preference.

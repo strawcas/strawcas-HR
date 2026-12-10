@@ -89,7 +89,7 @@ export default function LandingPage() {
         aria-labelledby="landing-title"
       >
         <div className="site-width grid items-center gap-9 pt-13 pb-14 sm:py-20 lg:grid-cols-[0.85fr_minmax(0,1.25fr)] lg:gap-12 lg:py-24">
-          <div>
+          <div className="landing-hero-copy">
             <h1
               id="landing-title"
               tabIndex={-1}
@@ -102,7 +102,10 @@ export default function LandingPage() {
               team’s hands. All in one recruitment workspace.
             </p>
             <div className="mt-7 flex flex-wrap items-center gap-x-5 gap-y-2">
-              <Link to={DEMO_LINK} className="button primary min-h-12 px-5">
+              <Link
+                to={DEMO_LINK}
+                className="button primary landing-cta min-h-12 px-5"
+              >
                 {DEMO_LABEL} <ArrowRight size={18} aria-hidden />
               </Link>
               <Link
@@ -113,22 +116,32 @@ export default function LandingPage() {
               </Link>
             </div>
           </div>
-          <figure className="min-w-0 overflow-hidden rounded-xl border border-[#cfc2a9] bg-surface shadow-[0_16px_36px_#302e2a12]">
-            <div
-              className="flex gap-1.5 border-b border-sand px-4 py-3"
-              aria-hidden="true"
-            >
-              <span className="size-2 rounded-full bg-[#c2af91]" />
-              <span className="size-2 rounded-full bg-[#c2af91]" />
-              <span className="size-2 rounded-full bg-[#c2af91]" />
-            </div>
+          <figure className="landing-hero-art relative isolate min-w-0 overflow-hidden rounded-xl border border-[#cfc2a9] bg-ivory shadow-[0_16px_36px_#302e2a1a]">
             <img
-              src="/previews/recruitment-overview.png"
-              width={1540}
-              height={780}
-              className="block h-auto w-full"
-              alt="Strawcas HR dashboard with active openings, applicant totals, and counts by stage."
+              src="/landing/sunlit-mascot.webp"
+              width={1440}
+              height={810}
+              fetchPriority="high"
+              className="aspect-[4/3] w-full object-cover object-right sm:aspect-[8/5]"
+              alt=""
             />
+            <div className="absolute bottom-[6%] left-[4%] w-[74%] overflow-hidden rounded-lg border border-sand bg-surface shadow-[0_12px_28px_#302e2a35]">
+              <div
+                className="flex gap-1 border-b border-sand px-3 py-2 sm:gap-1.5 sm:px-4 sm:py-2.5"
+                aria-hidden="true"
+              >
+                <span className="size-1.5 rounded-full bg-[#c2af91]" />
+                <span className="size-1.5 rounded-full bg-[#c2af91]" />
+                <span className="size-1.5 rounded-full bg-[#c2af91]" />
+              </div>
+              <img
+                src="/previews/recruitment-overview.png"
+                width={1540}
+                height={780}
+                className="block h-auto w-full"
+                alt="Strawcas HR dashboard with active openings, applicant totals, and counts by stage."
+              />
+            </div>
           </figure>
         </div>
       </section>
@@ -144,7 +157,7 @@ export default function LandingPage() {
           {features.map(({ title, description, icon: Icon }) => (
             <article
               key={title}
-              className="rounded-xl border border-sand bg-surface p-6"
+              className="landing-feature rounded-xl border border-sand bg-surface p-6"
             >
               <span className="grid size-10 place-items-center rounded-lg bg-[#f3e5bf] text-ink">
                 <Icon size={21} aria-hidden />
@@ -191,7 +204,7 @@ export default function LandingPage() {
           See which candidates are in review, moving to interview, or waiting on
           a decision.
         </p>
-        <figure className="mt-6 rounded-xl border border-sand bg-ivory p-3 sm:p-5">
+        <figure className="landing-scroll-art mt-6 rounded-xl border border-sand bg-ivory p-3 sm:p-5">
           <img
             src="/previews/recruitment-pipeline.png"
             width={1212}
@@ -207,26 +220,37 @@ export default function LandingPage() {
         className="border-y border-sand bg-[#f0e7d1]"
         aria-labelledby="recruiter-benefits"
       >
-        <div className="site-width site-section grid items-start gap-7 md:grid-cols-2 md:gap-12">
-          <h2 className="site-heading max-w-[18ch]" id="recruiter-benefits">
-            More time for candidate conversations
-          </h2>
-          <ul className="grid gap-4 text-base leading-7">
-            {[
-              'Give everyone on the hiring team the same view of candidate progress.',
-              'Find the application, résumé, notes, and decision history together.',
-              'Keep final decisions with recruiters, including when optional AI assistance is available.',
-            ].map((benefit) => (
-              <li key={benefit} className="flex items-start gap-3">
-                <CircleCheck
-                  size={20}
-                  className="mt-1 shrink-0 text-forest"
-                  aria-hidden
-                />
-                {benefit}
-              </li>
-            ))}
-          </ul>
+        <div className="site-width site-section grid items-center gap-7 md:grid-cols-2 md:gap-12">
+          <div>
+            <h2 className="site-heading max-w-[18ch]" id="recruiter-benefits">
+              More time for candidate conversations
+            </h2>
+            <ul className="mt-6 grid gap-4 text-base leading-7">
+              {[
+                'Give everyone on the hiring team the same view of candidate progress.',
+                'Find the application, résumé, notes, and decision history together.',
+                'Keep final decisions with recruiters, including when optional AI assistance is available.',
+              ].map((benefit) => (
+                <li key={benefit} className="flex items-start gap-3">
+                  <CircleCheck
+                    size={20}
+                    className="mt-1 shrink-0 text-forest"
+                    aria-hidden
+                  />
+                  {benefit}
+                </li>
+              ))}
+            </ul>
+          </div>
+          <img
+            src="/landing/recruiting-team.webp"
+            width={1200}
+            height={800}
+            loading="lazy"
+            decoding="async"
+            className="landing-scroll-art aspect-[3/2] w-full rounded-xl border border-[#cfc2a9] bg-ivory object-cover"
+            alt=""
+          />
         </div>
       </section>
 
@@ -244,7 +268,7 @@ export default function LandingPage() {
                 {question}
                 <ChevronDown
                   size={19}
-                  className="shrink-0 text-taupe group-open:rotate-180"
+                  className="shrink-0 text-taupe group-open:rotate-180 motion-safe:transition-transform"
                   aria-hidden
                 />
               </summary>

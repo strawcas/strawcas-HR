@@ -76,6 +76,63 @@
   .site-nav-link {
     @apply rounded-md py-2 text-sm font-semibold text-ink hover:underline hover:underline-offset-4;
   }
+  @media (prefers-reduced-motion: no-preference) {
+    .landing-hero-copy {
+      --landing-start-opacity: 1;
+      animation: landing-entrance 480ms ease-out backwards;
+    }
+    .landing-hero-copy:focus-within {
+      animation: none;
+    }
+    .landing-hero-art {
+      animation: landing-entrance 640ms ease-out 70ms backwards;
+    }
+    .landing-cta {
+      transition:
+        background-color 180ms ease,
+        box-shadow 180ms ease;
+    }
+    .landing-cta:is(:hover, :focus-visible) {
+      box-shadow: 0 6px 14px #302e2a18;
+    }
+    .landing-cta svg {
+      transition: transform 180ms ease;
+    }
+    .landing-cta:is(:hover, :focus-visible) svg {
+      transform: translateX(3px);
+    }
+    @media (hover: hover) and (pointer: fine) {
+      .landing-feature {
+        transition:
+          border-color 200ms ease,
+          box-shadow 200ms ease,
+          transform 200ms ease;
+      }
+      .landing-feature:hover {
+        transform: translateY(-3px);
+        border-color: var(--color-gold);
+        box-shadow: 0 10px 22px #302e2a0d;
+      }
+    }
+    @supports (animation-timeline: view()) and
+      (animation-range: entry 0% entry 75%) {
+      .landing-scroll-art {
+        animation: landing-entrance 1ms linear both;
+        animation-timeline: view();
+        animation-range: entry 0% entry 75%;
+      }
+    }
+  }
+  @keyframes landing-entrance {
+    from {
+      opacity: var(--landing-start-opacity, 0.75);
+      transform: translateY(12px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
   .demo-card {
     @apply min-w-0 rounded-xl border border-sand bg-surface p-5 sm:p-7;
   }

@@ -28,11 +28,13 @@ for (const width of [360, 768, 1440]) {
         page.getByRole('heading', { name, exact: true }),
       ).toBeVisible()
     }
-    const previews = page.getByRole('main').getByRole('img')
-    await expect(previews).toHaveCount(2)
+    const main = page.getByRole('main')
+    const images = main.locator('img')
+    await expect(main.getByRole('img')).toHaveCount(2)
+    await expect(images).toHaveCount(4)
     await expect(page.getByText('Sample workspace')).toHaveCount(0)
     await expect(page.locator('a[href^="/previews/"]')).toHaveCount(0)
-    for (const preview of await previews.all()) {
+    for (const preview of await images.all()) {
       await preview.scrollIntoViewIfNeeded()
       await expect(preview).toHaveJSProperty('complete', true)
       expect(
@@ -45,6 +47,24 @@ for (const width of [360, 768, 1440]) {
     ).toBe(width)
   })
 }
+
+test('landing motion follows the browser preference', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.goto('/')
+  const art = page.locator('.landing-hero-art')
+  const scrollArt = page.locator('.landing-scroll-art').first()
+  const cta = page
+    .getByRole('main')
+    .getByRole('link', { name: 'Request a Demo' })
+  await expect(art).toHaveCSS('animation-name', 'landing-entrance')
+  await expect(scrollArt).toHaveCSS('animation-name', 'landing-entrance')
+  await expect(cta).toHaveCSS('transition-duration', '0.18s, 0.18s')
+
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await expect(art).toHaveCSS('animation-name', 'none')
+  await expect(scrollArt).toHaveCSS('animation-name', 'none')
+  await expect(cta).toHaveCSS('transition-duration', '0s')
+})
 
 test('keyboard users can open the form and FAQ with visible focus and sufficient contrast', async ({
   page,
