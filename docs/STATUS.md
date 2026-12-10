@@ -45,6 +45,18 @@ The Vite proxy serves `/api/health` at `http://localhost:5173/api/health`. Use C
 
 Run `npm run cleanup:documents` against the designated development project to retry failed private object deletions. It also cleans uploads left pending for more than an hour after an interrupted request.
 
+### Reset synthetic development data
+
+Run `npm run db:reset` to preview row counts for the designated Supabase development project. The reset clears jobs, applications, screening and résumé records, audit history, and demo requests when the demo table exists. It keeps the schema, migration history, organizations, staff accounts, and provider quota counters.
+
+Stop the development server and worker before applying the reset. Verify separately that all recruiting and demo data is synthetic. The preview only shows counts. Replace `YOUR_PROJECT_REF` with `DEV_SUPABASE_PROJECT_REF` from `.env`.
+
+```powershell
+npm run db:reset -- --apply-to-synthetic-project YOUR_PROJECT_REF
+```
+
+If the preview lists any documents, also pass `--document-manifest "$env:USERPROFILE\strawcas-reset-documents.json"` using a new filename. The manifest records the project, bucket, and object keys for separate cleanup after a successful reset. The private Storage files remain in Supabase. Run `npm run seed` if you want sample jobs and applicants again.
+
 ## Verification
 
 - `npm run check` runs Ruff, Pyright, pytest, ESLint, Prettier, tsc, Vitest, and Playwright. It uses SQLite, synthetic records, and offline Auth and Storage adapters.

@@ -1,3 +1,4 @@
+import json
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from threading import Barrier, Event
@@ -19,13 +20,14 @@ from backend.job_models import Job, Publication, Stage, StageKind
 from backend.jobs import new_job
 from backend.offline import RECRUITER, OfflineAuth, OfflineStorage, demo_staff
 from backend.openrouter import RateLimited
+from backend.reset_db import reset_contents
 from backend.screening_models import ScreeningRun, Status
 from backend.screening_worker import Worker, claim_one
 from backend.staff_models import Membership
 from fastapi.testclient import TestClient
 from pilot_helpers import CONTACT, JOB, A, R, make_job, pdf, register
 from sqlalchemy import func, select, text
-from sqlalchemy.exc import IntegrityError, ProgrammingError
+from sqlalchemy.exc import DBAPIError, IntegrityError, ProgrammingError
 from sqlalchemy.orm import Session
 
 LEGACY_APPLICANT = "legacy-pilot-applicant"
@@ -128,6 +130,55 @@ def together(*actions):
     with ThreadPoolExecutor(max_workers=len(actions)) as pool:
         futures = [pool.submit(run, action) for action in actions]
         return [future.result(timeout=20) for future in futures]
+
+
+@pytest.mark.postgres
+def test_development_reset_previews_and_clears_only_app_data(pg_app, postgres_url, tmp_path):
+    settings = Settings.isolated()
+    settings.dev_supabase_project_ref = "example"
+    settings.supabase_bucket = "pilot-resumes"
+    manifest = tmp_path / "document-keys.json"
+    engine = engine_for(postgres_url)
+    try:
+        with engine.begin() as db:
+            counts = reset_contents(db, settings, apply=False)
+            assert counts["applications"] > 0
+            assert counts["documents"] > 0
+            assert db.scalar(text("SHOW transaction_read_only")) == "on"
+
+        with engine.connect() as db:
+            staff_count = db.scalar(text("SELECT count(*) FROM public.memberships"))
+            db.execute(
+                text("CREATE TABLE public.reset_protected (job_id text REFERENCES jobs(id))")
+            )
+            with pytest.raises(DBAPIError), db.begin_nested():
+                reset_contents(db, settings, apply=True, manifest=manifest)
+            assert not manifest.exists()
+            assert (
+                db.scalar(text("SELECT count(*) FROM public.applications"))
+                == counts["applications"]
+            )
+            db.execute(text("DROP TABLE public.reset_protected"))
+
+            with pytest.raises(ValueError, match="Documents exist"), db.begin_nested():
+                reset_contents(db, settings, apply=True)
+            manifest.write_text("existing file", encoding="utf-8")
+            with pytest.raises(FileExistsError), db.begin_nested():
+                reset_contents(db, settings, apply=True, manifest=manifest)
+            assert db.scalar(text("SELECT count(*) FROM public.documents")) == counts["documents"]
+            assert manifest.read_text(encoding="utf-8") == "existing file"
+
+            manifest = tmp_path / "saved-document-keys.json"
+            assert reset_contents(db, settings, apply=True, manifest=manifest) == counts
+            for table in counts:
+                assert db.scalar(text(f"SELECT count(*) FROM public.{table}")) == 0
+            assert db.scalar(text("SELECT count(*) FROM public.memberships")) == staff_count
+            assert db.scalar(text("SELECT version_num FROM public.alembic_version")) == "0009"
+            saved = json.loads(manifest.read_text(encoding="utf-8"))
+            assert saved["bucket"] == "pilot-resumes"
+            assert "resumes/legacy-pilot-resume" in saved["object_keys"]
+    finally:
+        engine.dispose()
 
 
 @pytest.mark.postgres

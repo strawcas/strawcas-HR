@@ -10,6 +10,8 @@ from backend.errors import Problem
 from backend.resumes import Resume
 from backend.storage import Storage
 
+RESUME_KEY_PREFIX = "resumes/"
+
 
 def current_document(db: Session, application_id: str) -> Document | None:
     return db.scalar(
@@ -21,7 +23,7 @@ def current_document(db: Session, application_id: str) -> Document | None:
 
 
 def object_key(doc: Document) -> str:
-    return f"resumes/{doc.id}"
+    return f"{RESUME_KEY_PREFIX}{doc.id}"
 
 
 def cleanup_document(db: Session, storage: Storage, doc_id: str) -> bool:

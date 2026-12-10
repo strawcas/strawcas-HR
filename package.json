@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "concurrently --kill-others -n API,Web,Screening \"uv run --all-packages --no-sync backend\" \"npm run dev -w frontend\" \"uv run --all-packages --no-sync -m backend.screening_worker\"",
     "db:migrate": "uv run --all-packages --no-sync alembic upgrade head",
+    "db:reset": "uv run --all-packages --no-sync -m backend.reset_db",
     "setup:dev": "uv run --all-packages --no-sync -m backend.maintenance setup",
     "seed": "uv run --all-packages --no-sync -m backend.maintenance seed",
     "cleanup:documents": "uv run --all-packages --no-sync -m backend.maintenance cleanup",
