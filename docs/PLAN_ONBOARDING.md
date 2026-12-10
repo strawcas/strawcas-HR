@@ -58,20 +58,22 @@ Create publicly accessible Privacy Policy and Terms of Service pages in the shar
 
 - [x] Playwright opens `/privacy` and `/terms` by direct URL and from the footer in an anonymous session. Both pages have readable layouts, clear headings and titles, and working keyboard navigation. The demo form links to the Privacy Policy.
 - [x] The shared footer shows the Strawcas HR branding and `© 2026 Joseph Gabriel Castro. All rights reserved.` when the browser year is 2026. A test with the browser year set to 2027 confirms the year updates automatically.
-- [ ] The owner’s review confirms that the pages match actual collection, use, sharing, and retention practices and that the contact and effective date are correct.
+- [x] The owner’s review confirms that the pages match actual collection, use, sharing, and retention practices and that the contact and effective date are correct.
 
 ## Phase 6 — Verify the whole build
 
 Run the offline checks before using the designated development Supabase project and test inbox. In the hosted walkthrough, verify the app through its normal browser routes and inspect the resulting row and email. Use controlled offline failures for SMTP rejection and timeout.
 
-- [ ] `npm run check` passes without `.env`, network access, or Docker after dependencies are installed. `npm run check:postgres` passes against disposable PostgreSQL, and `npm run build` produces the frontend.
+- [x] `npm run check` passes without `.env`, network access, or Docker after dependencies are installed. `npm run check:postgres` passes against disposable PostgreSQL, and `npm run build` produces the frontend.
 - [ ] Apply `npm run db:migrate` against the explicitly designated development project. Start `npm run dev`, open the landing page, and submit one synthetic request with the designated test inbox. Confirm the owner can see one row with the expected fields and UTC timestamp in Supabase, and that the inbox receives one confirmation from `no-reply@strawcas.online`.
 - [ ] Resubmit with the same test email and verify the same receipt, one row, and no second confirmation. In the development Supabase Data API, anonymous and ordinary authenticated callers cannot select or insert demo requests directly. The normal public API is how visitors submit.
-- [ ] The offline regression suite covers invitation-only staff access, public applications, private résumé access, recruiter decisions, and the current AI opt-in and provider privacy gates. Record verification results, any remaining dependencies, and local setup in `STATUS.md`. Mark criteria only after verification and complete the reviews and commits required by [the development process](PROCESS.md).
+- [x] The offline regression suite covers invitation-only staff access, public applications, private résumé access, recruiter decisions, and the current AI opt-in and provider privacy gates. Record verification results, any remaining dependencies, and local setup in `STATUS.md`. Mark criteria only after verification and complete the reviews and commits required by [the development process](PROCESS.md).
+
+The development database is at `0009`. The browser returned the same receipt for the first submission and a replay, and PostgreSQL retained one row with its original values. SMTP acceptance is pending a matching Hostinger sender mailbox. Direct PostgreSQL client access was denied for both roles. The Data API returned `503` (`PGRST002`) before either request reached its authorization check. [Verification record](STATUS.md#onboarding)
 
 ## Dependencies and decisions for review
 
-- **Duplicate policy.** The plan proposes one active request per normalized work email while its record is retained. Confirm whether the owner wants to accept a new request from the same email after a defined interval.
+- **Duplicate policy.** Each normalized work email can have one request while the owner retains the record. Removing the row releases its email key.
 - **Email.** Live acceptance depends on an existing Hostinger sending identity authorized as `no-reply@strawcas.online`, SMTP connectivity, and a designated recipient inbox. SMTP acceptance and inbox receipt are checked separately. The commit-before-send design leaves an interrupted confirmation visible to the owner and avoids duplicate email on replay.
 - **Rate limiting behind a proxy.** The API limiter is in-memory and scoped to one process. Local Vite traffic can share a proxy peer. Before public rollout, confirm how trusted client identity reaches the limiter and use a shared ingress limit if deployment spans multiple processes. Never trust arbitrary client-supplied forwarding headers.
-- **Legal copy.** The owner supplies and approves the operating details and final policy text. Confirm the retention period alongside the duplicate policy, since deleting a record also releases its email key.
+- **Legal copy.** The owner approved the wording and manual retention policy effective December 10, 2026.

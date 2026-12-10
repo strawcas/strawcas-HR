@@ -13,6 +13,12 @@ test('privacy and terms are public and get focus when opened from the site', asy
   await expect(
     page.getByRole('heading', { name: 'Demo requests' }),
   ).toBeVisible()
+  await expect(page.locator('time[datetime="2026-12-10"]')).toHaveText(
+    'December 10, 2026',
+  )
+  await expect(
+    page.getByRole('link', { name: 'josephgabrielcastro@strawcas.online' }),
+  ).toHaveAttribute('href', 'mailto:josephgabrielcastro@strawcas.online')
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
     360,
   )
@@ -24,6 +30,9 @@ test('privacy and terms are public and get focus when opened from the site', asy
   await expect(
     page.getByRole('heading', { name: 'Hiring decisions' }),
   ).toBeVisible()
+  await expect(page.locator('time[datetime="2026-12-10"]')).toHaveText(
+    'December 10, 2026',
+  )
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
     360,
   )

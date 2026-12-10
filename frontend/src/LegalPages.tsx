@@ -1,6 +1,8 @@
-import { useEffect } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { OWNER, PRIVACY, PRIVACY_LABEL, TERMS_LABEL } from './publicPaths'
+
+const privacyContact = 'josephgabrielcastro@strawcas.online'
 
 const privacySections = [
   {
@@ -27,7 +29,7 @@ const privacySections = [
   {
     heading: 'Retention and privacy requests',
     paragraphs: [
-      'Demo requests remain in Supabase until the operator removes them. If you have a question about a demo inquiry or want to ask for access, correction, or removal, use the reply address on any demo follow-up you receive. For questions about applicant records, contact the organization handling the recruitment process.',
+      'Demo requests remain in Supabase until the operator removes them. For questions about applicant records, contact the organization handling the recruitment process.',
     ],
   },
 ]
@@ -57,9 +59,11 @@ const termsSections = [
 function LegalPage({
   title,
   sections,
+  children,
 }: {
   title: string
   sections: typeof privacySections
+  children?: ReactNode
 }) {
   useEffect(() => {
     document.title = `${title} | Strawcas HR`
@@ -74,6 +78,9 @@ function LegalPage({
         {title}
       </h1>
       <p className="mt-4 text-taupe">Strawcas HR is operated by {OWNER}.</p>
+      <p className="mt-1 text-sm text-taupe">
+        Effective <time dateTime="2026-12-10">December 10, 2026</time>
+      </p>
       {sections.map(({ heading, paragraphs }) => (
         <section key={heading} className="mt-8 border-t border-sand pt-6">
           <h2>{heading}</h2>
@@ -84,6 +91,7 @@ function LegalPage({
           ))}
         </section>
       ))}
+      {children}
       {title === TERMS_LABEL && (
         <p className="mt-8">
           Read the{' '}
@@ -101,7 +109,21 @@ function LegalPage({
 }
 
 export function PrivacyPage() {
-  return <LegalPage title={PRIVACY_LABEL} sections={privacySections} />
+  return (
+    <LegalPage title={PRIVACY_LABEL} sections={privacySections}>
+      <p className="mt-3">
+        For questions about a demo request or to ask to access, correct, or
+        remove your details, email{' '}
+        <a
+          className="font-semibold underline underline-offset-3 wrap-anywhere"
+          href={`mailto:${privacyContact}`}
+        >
+          {privacyContact}
+        </a>
+        .
+      </p>
+    </LegalPage>
+  )
 }
 
 export function TermsPage() {
