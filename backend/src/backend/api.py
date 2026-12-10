@@ -13,6 +13,7 @@ from backend.application_routes import router as applications_router
 from backend.config import Settings
 from backend.dashboard import router as dashboard_router
 from backend.db import engine_for
+from backend.demo_models import DemoRequest
 from backend.errors import Problem
 from backend.extraction_routes import router as extraction_router
 from backend.forms import RateLimit
@@ -23,6 +24,8 @@ from backend.screening_routes import router as screening_router
 from backend.staff_routes import router as staff_router
 from backend.storage import Storage, SupabaseStorage
 from backend.supabase_auth import Auth, SupabaseAuth
+
+assert DemoRequest.metadata is not None
 
 
 def create_app(

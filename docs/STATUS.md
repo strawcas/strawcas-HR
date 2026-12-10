@@ -107,3 +107,7 @@ GPT-6 Luna passed the deterministic acceptance suite. All 24 extractions and 24 
 The latest isolated checks passed 107 Python tests, 16 Vitest tests, seven Chromium tests and six disposable PostgreSQL tests. Backend coverage was 86.5% and frontend line coverage was 94.3%. The frontend build passed.
 
 The Jev fixture contains 30 labeled rows covering 10 distinct contexts. The 10 TypeSafe responses were valid, but no case reached the pass threshold. Interview-question acceptance remains pending a new distinct, independently labeled holdout and passing calibration. OpenRouter's registry showed the tested OpenAI endpoint as eligible for ZDR. Real-applicant AI remains disabled while account logging, sharing and retention controls await confirmation. [Screening verification and remaining criteria](PLAN_SCREENING.md)
+
+## Onboarding
+
+Migration `0009` creates the private `demo_requests` table with UTC submission timestamps, confirmation status, and a unique work email. Seven disposable PostgreSQL tests passed, including clean install, upgrade from `0008`, client role restrictions, and concurrent duplicate writes. [Onboarding plan](PLAN_ONBOARDING.md)

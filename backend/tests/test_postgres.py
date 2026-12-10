@@ -11,10 +11,11 @@ from backend.application_models import Application, Document
 from backend.audit import Audit
 from backend.config import Settings
 from backend.db import engine_for, utcnow
+from backend.demo_models import Confirmation, DemoRequest
 from backend.documents import object_key
 from backend.errors import Problem
 from backend.intake_ai import NOTICE
-from backend.job_models import Publication, Stage, StageKind
+from backend.job_models import Job, Publication, Stage, StageKind
 from backend.jobs import new_job
 from backend.offline import RECRUITER, OfflineAuth, OfflineStorage, demo_staff
 from backend.openrouter import RateLimited
@@ -24,6 +25,7 @@ from backend.staff_models import Membership
 from fastapi.testclient import TestClient
 from pilot_helpers import CONTACT, JOB, A, R, make_job, pdf, register
 from sqlalchemy import func, select, text
+from sqlalchemy.exc import IntegrityError, ProgrammingError
 from sqlalchemy.orm import Session
 
 LEGACY_APPLICANT = "legacy-pilot-applicant"
@@ -36,7 +38,7 @@ def pg_app(postgres_url):
     command.upgrade(config, "head")
     engine = engine_for(postgres_url)
     with engine.connect() as connection:
-        assert connection.scalar(text("select version_num from alembic_version")) == "0008"
+        assert connection.scalar(text("select version_num from alembic_version")) == "0009"
     command.downgrade(config, "base")
     command.upgrade(config, "0005")
     with Session(engine) as db:
@@ -64,7 +66,34 @@ def pg_app(postgres_url):
             {"id": LEGACY_APPLICANT, "job": job.id},
         )
         db.commit()
+    command.upgrade(config, "0008")
+    with Session(engine) as db:
+        application = db.get_one(Application, LEGACY_APPLICANT)
+        job = db.get_one(Job, application.job_id)
+        run = ScreeningRun(
+            application_id=application.id,
+            organization_id=job.organization_id,
+            job_id=job.id,
+            request_key="migration-verification",
+            status=Status.COMPLETED,
+            input_versions={},
+            configuration={},
+        )
+        db.add(run)
+        db.flush()
+        run_id = run.id
+        db.execute(text("create role anon nologin"))
+        db.execute(text("create role authenticated nologin"))
+        db.execute(text("alter default privileges grant all on tables to anon, authenticated"))
+        db.commit()
     command.upgrade(config, "head")
+    with Session(engine) as db:
+        assert db.get_one(Application, LEGACY_APPLICANT).name == "Legacy Applicant"
+        run = db.get_one(ScreeningRun, run_id)
+        assert run.status == Status.COMPLETED and run.application_id == LEGACY_APPLICANT
+        db.delete(run)
+        db.execute(text("alter default privileges revoke all on tables from anon, authenticated"))
+        db.commit()
     with engine.connect() as connection:
         assert connection.scalar(text("select count(*) from memberships")) == 3
         assert connection.scalar(
@@ -99,6 +128,52 @@ def together(*actions):
     with ThreadPoolExecutor(max_workers=len(actions)) as pool:
         futures = [pool.submit(run, action) for action in actions]
         return [future.result(timeout=20) for future in futures]
+
+
+@pytest.mark.postgres
+def test_demo_request_table_access_and_uniqueness(pg_app):
+    factory = pg_app.state.session_factory
+
+    def insert_demo(email: str) -> bool:
+        try:
+            with factory.begin() as db:
+                db.add(
+                    DemoRequest(
+                        full_name="Demo Contact",
+                        work_email=email,
+                        company_name="Example Studio",
+                        company_size="11-50",
+                        job_title="Recruiter",
+                    )
+                )
+        except IntegrityError:
+            return False
+        return True
+
+    email = "database-demo@example.com"
+    assert sum(together(lambda: insert_demo(email), lambda: insert_demo(email))) == 1
+    other_email = "second-database-demo@example.com"
+    assert insert_demo(other_email)
+    with factory() as db:
+        assert db.scalar(
+            text("select relrowsecurity from pg_class where oid = 'demo_requests'::regclass")
+        )
+        rows = db.scalars(
+            select(DemoRequest).where(DemoRequest.work_email.in_([email, other_email]))
+        ).all()
+        assert len(rows) == 2
+        assert all(row.confirmation_status == Confirmation.PENDING for row in rows)
+        assert all(row.submitted_at.utcoffset() == timedelta(0) for row in rows)
+        assert all(utcnow() - timedelta(minutes=1) < row.submitted_at <= utcnow() for row in rows)
+
+    for role in ("anon", "authenticated"):
+        for statement in (
+            "select * from demo_requests",
+            "insert into demo_requests default values",
+        ):
+            with factory() as db, pytest.raises(ProgrammingError, match="permission denied"):
+                db.execute(text(f"set local role {role}"))
+                db.execute(text(statement))
 
 
 @pytest.mark.postgres
