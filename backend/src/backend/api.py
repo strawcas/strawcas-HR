@@ -13,7 +13,7 @@ from backend.application_routes import router as applications_router
 from backend.config import Settings
 from backend.dashboard import router as dashboard_router
 from backend.db import engine_for
-from backend.demo_models import DemoRequest
+from backend.demo_routes import router as demo_router
 from backend.errors import Problem
 from backend.extraction_routes import router as extraction_router
 from backend.forms import RateLimit
@@ -24,8 +24,6 @@ from backend.screening_routes import router as screening_router
 from backend.staff_routes import router as staff_router
 from backend.storage import Storage, SupabaseStorage
 from backend.supabase_auth import Auth, SupabaseAuth
-
-assert DemoRequest.metadata is not None
 
 
 def create_app(
@@ -54,6 +52,9 @@ def create_app(
     app.state.session_factory = sessionmaker(engine, expire_on_commit=False) if engine else None
     app.state.extraction_rate_limit = RateLimit(
         settings.submission_limit, settings.submission_window_seconds
+    )
+    app.state.demo_rate_limit = RateLimit(
+        settings.demo_submission_limit, settings.demo_submission_window_seconds
     )
     app.state.openrouter = openrouter or OpenRouter(settings)
     app.state.ai_record = ai_record or recorder(settings)
@@ -97,6 +98,7 @@ def create_app(
         screening_router,
         pipeline_router,
         dashboard_router,
+        demo_router,
     ):
         app.include_router(router)
     return app

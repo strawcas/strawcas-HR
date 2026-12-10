@@ -27,9 +27,9 @@ Add the public POST endpoint. Trim text and validate email syntax using the exis
 
 Reuse the existing rate limiter with a separate demo submission budget, initially five attempts per peer per ten minutes. Use the trustworthy connection peer and add a form honeypot hidden from keyboard users, assistive technology, and autofill. An accepted request, an email duplicate, and a filled honeypot all return the same `202` receipt message. Only a new valid request creates a row. Keep submitted values and internal statuses out of API responses and application logs.
 
-- [ ] `npm run check:python` passes. API tests show anonymous success and acceptance without optional information. Invalid fields return `422` with field identifiers, malformed JSON returns a generic `422`, and an oversized body returns `413` even when the `Content-Length` header is absent.
-- [ ] Tests show that repeated submissions with changed whitespace or email case receive the same `202` response and preserve the first submission. A filled honeypot receives the same response and leaves no row.
-- [ ] Tests show `429` after the configured threshold. A spoofed forwarding header cannot reset the limit, and demo traffic leaves the applicant submission and résumé autofill limits available. Public and staff API calls have no route for reading demo requests.
+- [x] `npm run check:python` passes. API tests show anonymous success and acceptance without optional information. Invalid fields return `422` with field identifiers, malformed JSON returns a generic `422`, and an oversized body returns `413` even when the `Content-Length` header is absent.
+- [x] Tests show that repeated submissions with changed whitespace or email case receive the same `202` response and preserve the first submission. A filled honeypot receives the same response and leaves no row.
+- [x] Tests show `429` after the configured threshold. A spoofed forwarding header cannot reset the limit, and demo traffic leaves the applicant submission and résumé autofill limits available. Public and staff API calls have no route for reading demo requests.
 
 ## Phase 3 — Send the confirmation after commit
 

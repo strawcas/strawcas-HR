@@ -37,18 +37,28 @@ class RateLimit:
             times.append(now)
 
 
-async def bounded_form(request: Request) -> FormData:
+async def bounded_body(request: Request, max_bytes: int) -> bytes:
     buffer = bytearray()
-    length = request.headers.get("content-length")
-    if length and length.isdecimal() and int(length) > MAX_REQUEST_BYTES:
+    length = request.headers.get("content-length", "").lstrip("0")
+    if (
+        length
+        and length.isascii()
+        and length.isdecimal()
+        and (len(length) > len(str(max_bytes)) or int(length) > max_bytes)
+    ):
         raise Problem(413, "The submission is too large.")
     async for chunk in request.stream():
-        if len(buffer) + len(chunk) > MAX_REQUEST_BYTES:
+        if len(buffer) + len(chunk) > max_bytes:
             raise Problem(413, "The submission is too large.")
         buffer.extend(chunk)
+    return bytes(buffer)
+
+
+async def bounded_form(request: Request) -> FormData:
+    body = await bounded_body(request, MAX_REQUEST_BYTES)
 
     async def receive():
-        return {"type": "http.request", "body": bytes(buffer), "more_body": False}
+        return {"type": "http.request", "body": body, "more_body": False}
 
     try:
         return await Request(request.scope, receive).form(

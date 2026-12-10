@@ -28,6 +28,8 @@ class Settings(BaseSettings):
     app_origin: str = "http://localhost:5173"
     submission_limit: int = 12
     submission_window_seconds: int = 600
+    demo_submission_limit: PositiveInt = 5
+    demo_submission_window_seconds: PositiveInt = 600
     openrouter_key: SecretStr = SecretStr("")
     openrouter_eval_key: SecretStr = SecretStr("")
     openrouter_extraction_model: str = LUNA
