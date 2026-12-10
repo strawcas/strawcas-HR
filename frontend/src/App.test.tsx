@@ -258,6 +258,17 @@ test('shows the public landing page even when a staff session exists', () => {
   expect(send).not.toHaveBeenCalled()
 })
 
+test.each([
+  ['/privacy', 'Privacy Policy'],
+  ['/terms', 'Terms of Service'],
+])('loads %s without calling staff authentication', async (path, title) => {
+  window.history.replaceState({}, '', path)
+  render(<App />)
+  expect(screen.getByRole('heading', { name: title, level: 1 })).toBeTruthy()
+  await waitFor(() => expect(document.title).toBe(`${title} | Strawcas HR`))
+  expect(send).not.toHaveBeenCalled()
+})
+
 test('shows unauthorized workspace and public errors', async () => {
   auth.initial = auth.active
   send.mockImplementation((url, init) =>

@@ -1,5 +1,6 @@
 import { ArrowUpRight } from 'lucide-react'
-import { Link, Outlet } from 'react-router-dom'
+import { useEffect, useRef } from 'react'
+import { Link, Outlet, useLocation } from 'react-router-dom'
 import {
   DEMO_LABEL,
   DEMO_LINK,
@@ -7,11 +8,27 @@ import {
   FEATURES_LINK,
   HOME,
   OWNER,
+  PRIVACY,
+  PRIVACY_LABEL,
+  TERMS,
+  TERMS_LABEL,
   WORKFLOW_LINK,
 } from './publicPaths'
 import { Brand } from './ui'
 
 export default function PublicLayout() {
+  const { pathname, hash } = useLocation()
+  const content = useRef<HTMLElement>(null)
+  const previousPath = useRef(pathname)
+  useEffect(() => {
+    const changed = previousPath.current !== pathname
+    previousPath.current = pathname
+    if (changed && !hash) {
+      window.scrollTo(0, 0)
+      content.current?.querySelector('h1')?.focus({ preventScroll: true })
+    }
+  }, [pathname, hash])
+
   return (
     <div className="min-h-screen bg-surface">
       <a className="skip-link" href="#public-content">
@@ -44,7 +61,7 @@ export default function PublicLayout() {
           </Link>
         </div>
       </header>
-      <main id="public-content" tabIndex={-1}>
+      <main id="public-content" ref={content} tabIndex={-1}>
         <Outlet />
       </main>
       <footer className="border-t border-sand bg-surface">
@@ -52,6 +69,17 @@ export default function PublicLayout() {
           <Link to={HOME} className="rounded-lg">
             <Brand />
           </Link>
+          <nav
+            aria-label="Legal"
+            className="flex flex-wrap items-center gap-x-5"
+          >
+            <Link className="site-nav-link" to={PRIVACY}>
+              {PRIVACY_LABEL}
+            </Link>
+            <Link className="site-nav-link" to={TERMS}>
+              {TERMS_LABEL}
+            </Link>
+          </nav>
           <p className="text-sm text-taupe">
             © {new Date().getFullYear()} {OWNER}. All rights reserved.
           </p>

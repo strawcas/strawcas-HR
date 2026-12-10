@@ -95,6 +95,7 @@ export default function LandingPage() {
           <div>
             <h1
               id="landing-title"
+              tabIndex={-1}
               className="max-w-[12ch] text-[clamp(2.9rem,6.2vw,5.5rem)] leading-[1.04] tracking-[-0.047em]"
             >
               Recruitment, simplified.

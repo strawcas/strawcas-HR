@@ -29,6 +29,8 @@ import DashboardPage from './DashboardPage'
 import { AgentActivity } from './ScreeningPages'
 import LandingPage from './LandingPage'
 import PublicLayout from './PublicLayout'
+import { PrivacyPage, TermsPage } from './LegalPages'
+import { PRIVACY, TERMS } from './publicPaths'
 
 const navigation = [
   ['Dashboard', '/dashboard', LayoutDashboard],
@@ -155,6 +157,8 @@ export default function App() {
       <Routes>
         <Route element={<PublicLayout />}>
           <Route index element={<LandingPage />} />
+          <Route path={PRIVACY} element={<PrivacyPage />} />
+          <Route path={TERMS} element={<TermsPage />} />
         </Route>
         <Route path="/apply/:publicId" element={<PublicJob />} />
         <Route path="*" element={<Workspace />} />

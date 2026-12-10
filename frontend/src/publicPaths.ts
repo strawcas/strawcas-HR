@@ -9,5 +9,7 @@ export const FAQ_ID = 'faq'
 export const FAQ_LINK = `/#${FAQ_ID}`
 export const PRIVACY = '/privacy'
 export const TERMS = '/terms'
+export const PRIVACY_LABEL = 'Privacy Policy'
+export const TERMS_LABEL = 'Terms of Service'
 export const DEMO_LABEL = 'Request a Demo'
 export const OWNER = 'Joseph Gabriel Castro'

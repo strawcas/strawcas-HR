@@ -131,6 +131,7 @@ test('public demo intake works without staff authentication', async ({
   await expect(page.getByRole('status')).toHaveText(
     'Thank you. Your demo request has been received.',
   )
+  await expect(page.getByRole('status')).toBeFocused()
 })
 
 test('reports field, save, network, and throttle failures without clearing the form', async ({

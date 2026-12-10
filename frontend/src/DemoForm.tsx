@@ -1,7 +1,8 @@
 import { ArrowRight, CircleCheck } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
 import { ApiError, mutate } from './api'
-import { DEMO_LABEL } from './publicPaths'
+import { DEMO_LABEL, PRIVACY, PRIVACY_LABEL } from './publicPaths'
 
 const details = [
   {
@@ -178,6 +179,19 @@ export default function DemoForm() {
                 invalid={invalid.includes('additional_info')}
               />
             </div>
+            <p className="text-sm leading-6 text-taupe sm:col-span-2">
+              See the{' '}
+              <Link
+                to={PRIVACY}
+                target="_blank"
+                rel="noopener"
+                className="font-semibold text-ink underline underline-offset-3"
+              >
+                {PRIVACY_LABEL}
+                <span className="sr-only"> (opens in a new tab)</span>
+              </Link>{' '}
+              for how we use your details.
+            </p>
             <div hidden aria-hidden="true">
               <input name="website" autoComplete="off" tabIndex={-1} />
             </div>

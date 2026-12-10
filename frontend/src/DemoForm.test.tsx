@@ -1,4 +1,11 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
 import { afterEach, expect, test, vi } from 'vitest'
 import DemoForm from './DemoForm'
 
@@ -34,7 +41,11 @@ test('requires the contact fields and sends only one request while pending', asy
       }),
   )
   vi.stubGlobal('fetch', fetch)
-  render(<DemoForm />)
+  render(
+    <MemoryRouter>
+      <DemoForm />
+    </MemoryRouter>,
+  )
   const form = screen.getByRole<HTMLFormElement>('form', {
     name: 'Demo request',
   })
@@ -65,7 +76,9 @@ test('requires the contact fields and sends only one request while pending', asy
   expect(screen.getByRole('status').textContent).toBe('Sending demo request…')
   accept(response({ message: success }, 202))
   await screen.findByText(success)
-  expect(document.activeElement).toBe(screen.getByRole('status'))
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByRole('status')),
+  )
 })
 
 test('identifies invalid fields and preserves inputs through a retry', async () => {
@@ -83,7 +96,11 @@ test('identifies invalid fields and preserves inputs through a retry', async () 
     .mockRejectedValueOnce(new TypeError('Failed to fetch'))
     .mockResolvedValueOnce(response({ message: success }, 202))
   vi.stubGlobal('fetch', fetch)
-  render(<DemoForm />)
+  render(
+    <MemoryRouter>
+      <DemoForm />
+    </MemoryRouter>,
+  )
   fillRequest()
   const notes = screen.getByLabelText<HTMLTextAreaElement>(
     'Additional information (optional)',

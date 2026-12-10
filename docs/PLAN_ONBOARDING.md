@@ -56,8 +56,8 @@ The form presents the five required fields and optional additional information, 
 
 Create publicly accessible Privacy Policy and Terms of Service pages in the shared public layout. Draft them from the verified implementation and the owner’s operating practices. The privacy page should cover demo inquiry data, the reason for contacting requesters, owner access in Supabase, Hostinger email, retention and privacy contact details. Review actual staff authentication and session storage, applicant records and private résumés, optional AI processing and its availability, and configured telemetry before describing them. The terms should reflect demo requests, invitation-only workspace access, acceptable use, and recruiter responsibility for hiring decisions. Confirm the operator identity, contact details, effective date, retention practices, and final wording with the owner.
 
-- [ ] Playwright opens `/privacy` and `/terms` by direct URL and from the footer in an anonymous session. Both pages have readable layouts, clear headings and titles, and working keyboard navigation. The demo form links to the Privacy Policy.
-- [ ] The shared footer shows the Strawcas HR branding and `© 2026 Joseph Gabriel Castro. All rights reserved.` when the browser year is 2026. A test with the browser year set to 2027 confirms the year updates automatically.
+- [x] Playwright opens `/privacy` and `/terms` by direct URL and from the footer in an anonymous session. Both pages have readable layouts, clear headings and titles, and working keyboard navigation. The demo form links to the Privacy Policy.
+- [x] The shared footer shows the Strawcas HR branding and `© 2026 Joseph Gabriel Castro. All rights reserved.` when the browser year is 2026. A test with the browser year set to 2027 confirms the year updates automatically.
 - [ ] The owner’s review confirms that the pages match actual collection, use, sharing, and retention practices and that the contact and effective date are correct.
 
 ## Phase 6 — Verify the whole build
