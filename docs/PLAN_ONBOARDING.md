@@ -47,10 +47,10 @@ Build the navigation, hero, product features, how-it-works section, interface pr
 
 The form presents the five required fields and optional additional information, with a short reminder to keep applicant details out of the free-text field. Use the shared API client and accessible input labels, field errors, and status announcements. Prevent a second click while a request is pending. Preserve entered values after validation, rate limit, network, or save errors. On `202`, show confirmation that the request was received, without promising that an email arrived.
 
-- [ ] `npm run check:ts` and `npm run build` pass. Form tests cover required and optional fields, a pending submission, the accepted state, and failed submissions that retain values.
-- [ ] `npm exec -- playwright test` passes. At widths of 360, 768, and 1440 pixels, `/` renders the specified sections and synthetic previews without horizontal overflow. Verify WCAG 2.2 AA contrast for text and controls. Keyboard users can reach the form from the CTA, open and close FAQ answers, and see focus throughout.
-- [ ] Playwright verifies the landing page while `/api/auth/config` is unavailable. An anonymous visitor can submit with the offline server and see the receipt. Browser checks cover a field error, a save error, a network failure, and a rate-limit message.
-- [ ] Playwright continues to cover `/sign-in`, post-sign-in navigation to `/dashboard`, `/accept-invite`, guarded staff pages, and `/apply/:publicId`. Update the root smoke test to check the landing page and the existing health proxy.
+- [x] `npm run check:ts` and `npm run build` pass. Form tests cover required and optional fields, a pending submission, the accepted state, and failed submissions that retain values.
+- [x] `npm exec -- playwright test` passes. At widths of 360, 768, and 1440 pixels, `/` renders the specified sections and synthetic previews without horizontal overflow. Verify WCAG 2.2 AA contrast for text and controls. Keyboard users can reach the form from the CTA, open and close FAQ answers, and see focus throughout.
+- [x] Playwright verifies the landing page while `/api/auth/config` is unavailable. An anonymous visitor can submit with the offline server and see the receipt. Browser checks cover a field error, a save error, a network failure, and a rate-limit message.
+- [x] Playwright continues to cover `/sign-in`, post-sign-in navigation to `/dashboard`, `/accept-invite`, guarded staff pages, and `/apply/:publicId`. Update the root smoke test to check the landing page and the existing health proxy.
 
 ## Phase 5 — Add the legal pages and footer links
 

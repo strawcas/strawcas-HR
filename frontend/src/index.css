@@ -64,6 +64,27 @@
 }
 
 @layer components {
+  .site-width {
+    @apply mx-auto w-full max-w-[1250px] px-4 sm:px-8 lg:px-10;
+  }
+  .site-section {
+    @apply py-12 sm:py-16 lg:py-19;
+  }
+  .site-heading {
+    @apply text-3xl leading-tight tracking-[-0.025em] sm:text-[2.65rem];
+  }
+  .site-nav-link {
+    @apply rounded-md py-2 text-sm font-semibold text-ink hover:underline hover:underline-offset-4;
+  }
+  .demo-card {
+    @apply min-w-0 rounded-xl border border-sand bg-surface p-5 sm:p-7;
+  }
+  .demo-card :is(input, select, textarea) {
+    @apply min-h-11 border-[#8b7f6e];
+  }
+  .demo-card [aria-invalid='true'] {
+    @apply border-danger;
+  }
   .workspace {
     @apply min-h-screen lg:grid lg:grid-cols-[15.5rem_minmax(0,1fr)];
   }

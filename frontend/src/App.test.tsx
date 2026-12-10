@@ -212,7 +212,7 @@ function click(name: string | RegExp) {
 
 beforeEach(() => {
   auth.initial = null
-  window.history.replaceState({}, '', '/')
+  window.history.replaceState({}, '', '/sign-in')
   send.mockReset().mockImplementation(standard)
   vi.stubGlobal('fetch', send)
 })
@@ -243,6 +243,19 @@ test('signs in, reaches the workspace, and signs out', async () => {
   expect(screen.getByText(/Hired → Applied/)).toBeTruthy()
   click('Sign out')
   await screen.findByRole('heading', { name: 'Sign in' })
+})
+
+test('shows the public landing page even when a staff session exists', () => {
+  auth.initial = auth.active
+  window.history.replaceState({}, '', '/')
+  render(<App />)
+  expect(
+    screen.getByRole('heading', { name: 'Recruitment, simplified.' }),
+  ).toBeTruthy()
+  expect(
+    screen.getByRole('link', { name: 'Sign in' }).getAttribute('href'),
+  ).toBe('/sign-in')
+  expect(send).not.toHaveBeenCalled()
 })
 
 test('shows unauthorized workspace and public errors', async () => {

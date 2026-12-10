@@ -1,0 +1,13 @@
+export const HOME = '/'
+export const DEMO_ID = 'request-demo'
+export const DEMO_LINK = `/#${DEMO_ID}`
+export const FEATURES_ID = 'features'
+export const FEATURES_LINK = `/#${FEATURES_ID}`
+export const WORKFLOW_ID = 'how-it-works'
+export const WORKFLOW_LINK = `/#${WORKFLOW_ID}`
+export const FAQ_ID = 'faq'
+export const FAQ_LINK = `/#${FAQ_ID}`
+export const PRIVACY = '/privacy'
+export const TERMS = '/terms'
+export const DEMO_LABEL = 'Request a Demo'
+export const OWNER = 'Joseph Gabriel Castro'

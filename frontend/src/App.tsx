@@ -27,6 +27,8 @@ import { JobEditor, JobPage, JobsPage, PublicJob } from './JobsPages'
 import { ApplicantPage, ApplicantsPage } from './ApplicantsPages'
 import DashboardPage from './DashboardPage'
 import { AgentActivity } from './ScreeningPages'
+import LandingPage from './LandingPage'
+import PublicLayout from './PublicLayout'
 
 const navigation = [
   ['Dashboard', '/dashboard', LayoutDashboard],
@@ -111,7 +113,6 @@ function Workspace() {
       </aside>
       <main id="workspace-content" className="workspace-content" tabIndex={-1}>
         <Routes>
-          <Route path="/" element={<Navigate to="/dashboard" replace />} />
           <Route
             path="/sign-in"
             element={<Navigate to="/dashboard" replace />}
@@ -152,6 +153,9 @@ export default function App() {
   return (
     <BrowserRouter>
       <Routes>
+        <Route element={<PublicLayout />}>
+          <Route index element={<LandingPage />} />
+        </Route>
         <Route path="/apply/:publicId" element={<PublicJob />} />
         <Route path="*" element={<Workspace />} />
       </Routes>

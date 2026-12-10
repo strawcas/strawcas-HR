@@ -1,0 +1,189 @@
+import { expect, test, type Page } from '@playwright/test'
+
+async function fillDemo(page: Page) {
+  await page.getByLabel('Full name').fill('Browser Demo Contact')
+  await page.getByLabel('Work email').fill('browser-demo@example.com')
+  await page.getByLabel('Company name').fill('Sample Studio')
+  await page.getByLabel('Company size').selectOption('11-50')
+  await page.getByLabel('Job title').fill('Recruiter')
+}
+
+for (const width of [360, 768, 1440]) {
+  test(`landing sections and previews fit at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 850 })
+    await page.goto('/')
+    await expect(
+      page.getByRole('navigation', { name: 'Public navigation' }),
+    ).toBeVisible()
+    for (const name of [
+      'Recruitment, simplified.',
+      'A clearer view of hiring',
+      'How it works',
+      'See the recruitment pipeline',
+      'More time for candidate conversations',
+      'Frequently asked questions',
+      'Request a Demo',
+    ]) {
+      await expect(
+        page.getByRole('heading', { name, exact: true }),
+      ).toBeVisible()
+    }
+    for (const preview of await page.getByRole('img').all()) {
+      await preview.scrollIntoViewIfNeeded()
+      await expect(preview).toHaveJSProperty('complete', true)
+      expect(
+        await preview.evaluate((image: HTMLImageElement) => image.naturalWidth),
+      ).toBeGreaterThan(0)
+    }
+    await expect(page.getByRole('contentinfo')).toBeVisible()
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBe(width)
+  })
+}
+
+test('keyboard users can open the form and FAQ with visible focus and sufficient contrast', async ({
+  page,
+}) => {
+  await page.goto('/')
+  const cta = page
+    .getByRole('main')
+    .getByRole('link', { name: 'Request a Demo' })
+  await cta.focus()
+  await expect(cta).toHaveCSS('outline-style', 'solid')
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(/\/#request-demo$/)
+  await expect(
+    page.getByRole('heading', { name: 'Request a Demo' }),
+  ).toBeFocused()
+  await page.keyboard.press('Tab')
+  const field = page.getByLabel('Full name')
+  await expect(field).toBeFocused()
+  await expect(field).toHaveCSS('outline-style', 'solid')
+
+  const contrast = await field.evaluate((input) => {
+    function luminance(color: string) {
+      const rgb = color
+        .match(/[\d.]+/g)
+        ?.slice(0, 3)
+        .map(Number)
+      if (!rgb || rgb.length !== 3) throw new Error(`Unexpected color ${color}`)
+      const [r, g, b] = rgb.map((channel) => {
+        const value = channel / 255
+        return value <= 0.04045
+          ? value / 12.92
+          : ((value + 0.055) / 1.055) ** 2.4
+      })
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+    function ratio(first: string, second: string) {
+      const a = luminance(first)
+      const b = luminance(second)
+      return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+    }
+    const button = input.closest('form')?.querySelector('button')
+    if (!button) throw new Error('Missing submit button')
+    const fieldStyle = getComputedStyle(input)
+    const buttonStyle = getComputedStyle(button)
+    const muted = document.getElementById('demo-info-help')
+    if (!muted) throw new Error('Missing form description')
+    return {
+      input: ratio(fieldStyle.color, fieldStyle.backgroundColor),
+      button: ratio(buttonStyle.color, buttonStyle.backgroundColor),
+      secondary: ratio(
+        getComputedStyle(muted).color,
+        fieldStyle.backgroundColor,
+      ),
+      border: ratio(fieldStyle.borderColor, fieldStyle.backgroundColor),
+      focus: ratio(fieldStyle.outlineColor, fieldStyle.backgroundColor),
+    }
+  })
+  expect(contrast.input).toBeGreaterThanOrEqual(4.5)
+  expect(contrast.button).toBeGreaterThanOrEqual(4.5)
+  expect(contrast.secondary).toBeGreaterThanOrEqual(4.5)
+  expect(contrast.border).toBeGreaterThanOrEqual(3)
+  expect(contrast.focus).toBeGreaterThanOrEqual(3)
+
+  await page.getByRole('link', { name: 'FAQ', exact: true }).focus()
+  await page.keyboard.press('Enter')
+  await expect(
+    page.getByRole('heading', { name: 'Frequently asked questions' }),
+  ).toBeFocused()
+  await page.keyboard.press('Tab')
+  const question = page
+    .locator('summary')
+    .filter({ hasText: 'Who is Strawcas HR for?' })
+  await expect(question).toBeFocused()
+  await expect(question).toHaveCSS('outline-style', 'solid')
+  await page.keyboard.press('Space')
+  await expect(page.getByText(/Strawcas HR is for HR teams/)).toBeVisible()
+  await page.keyboard.press('Enter')
+  await expect(page.getByText(/Strawcas HR is for HR teams/)).toBeHidden()
+})
+
+test('public demo intake works without staff authentication', async ({
+  page,
+}) => {
+  await page.route('**/api/auth/config', (route) => route.abort())
+  await page.goto('/#request-demo')
+  await fillDemo(page)
+  await page.getByRole('button', { name: 'Request a Demo' }).click()
+  await expect(page.getByRole('status')).toHaveText(
+    'Thank you. Your demo request has been received.',
+  )
+})
+
+test('reports field, save, network, and throttle failures without clearing the form', async ({
+  page,
+}) => {
+  const url = '**/api/demo-requests'
+  await page.goto('/#request-demo')
+  await fillDemo(page)
+  const company = page.getByLabel('Company name')
+  const submit = page.getByRole('button', { name: 'Request a Demo' })
+  await company.fill('   ')
+  await submit.click()
+  await expect(company).toHaveAttribute('aria-invalid', 'true')
+  await expect(company).toBeFocused()
+  await expect(page.getByRole('alert')).toHaveText(
+    'Check the demo request fields.',
+  )
+  await company.fill('Sample Studio')
+
+  const saveError = 'The request could not be saved or loaded.'
+  await page.route(
+    url,
+    (route) => route.fulfill({ status: 503, json: { detail: saveError } }),
+    { times: 1 },
+  )
+  await submit.click()
+  await expect(page.getByRole('alert')).toHaveText(saveError)
+  await expect(submit).toBeFocused()
+
+  await page.route(url, (route) => route.abort(), { times: 1 })
+  await submit.click()
+  await expect(page.getByRole('alert')).toContainText(
+    'Check your connection and try again.',
+  )
+
+  const throttled = 'Too many submissions. Please try again later.'
+  await page.route(
+    url,
+    (route) => route.fulfill({ status: 429, json: { detail: throttled } }),
+    { times: 1 },
+  )
+  await submit.click()
+  await expect(page.getByRole('alert')).toHaveText(throttled)
+  await expect(company).toHaveValue('Sample Studio')
+  await expect(page.getByLabel('Work email')).toHaveValue(
+    'browser-demo@example.com',
+  )
+})
+
+test('anonymous visitors are redirected from the staff dashboard to sign-in', async ({
+  page,
+}) => {
+  await page.goto('/dashboard')
+  await expect(page).toHaveURL(/\/sign-in$/)
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
+})

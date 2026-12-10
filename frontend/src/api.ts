@@ -2,10 +2,12 @@ export const accessChanged = 'workspace-access-changed'
 
 export class ApiError extends Error {
   readonly status: number
+  readonly fields: string[]
 
-  constructor(status: number, detail: string) {
+  constructor(status: number, detail: string, fields: string[] = []) {
     super(detail)
     this.status = status
+    this.fields = fields
   }
 }
 
@@ -24,12 +26,24 @@ export async function request(
   if (!response.ok) {
     if (token && path !== '/me' && [401, 403].includes(response.status))
       window.dispatchEvent(new Event(accessChanged))
-    const body: { detail?: unknown } = await response.json().catch(() => ({}))
+    const body: { detail?: unknown; fields?: unknown } | null = await response
+      .json()
+      .catch(() => null)
+    const fields = Array.isArray(body?.fields)
+      ? body.fields.flatMap((field: unknown) =>
+          Array.isArray(field) &&
+          field[0] === 'body' &&
+          typeof field[1] === 'string'
+            ? [field[1]]
+            : [],
+        )
+      : []
     throw new ApiError(
       response.status,
-      typeof body.detail === 'string'
+      typeof body?.detail === 'string'
         ? body.detail
         : 'Something went wrong. Try again.',
+      fields,
     )
   }
   return response
