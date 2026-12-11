@@ -10,7 +10,14 @@ from backend.config import LUNA, NEMOTRON_FREE, Settings
 from backend.db import Base, engine_for, utcnow
 from backend.decisions import judge_request
 from backend.errors import Problem
-from backend.extraction import Extraction, Fact, Qualifications, extract, validate_sources
+from backend.extraction import (
+    Extraction,
+    Fact,
+    Qualifications,
+    UnverifiedExtraction,
+    extract,
+    validate_sources,
+)
 from backend.offline import scanned_pdf
 from backend.openrouter import OpenRouter, RateLimited, retry_delay
 from backend.resume_text import MAX_DECODED, extract_text
@@ -206,6 +213,32 @@ def test_extract_and_validate_source():
         extract(router, source, Extraction, synthetic=False)
     assert len(captured) == 3
     recorder(settings)(records[0])
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        '{"phone":"+1 202 555 0000","name":"Casey Example',
+        '{"name":"Casey' + " " * 161 + 'Example","skills":[',
+    ],
+)
+def test_recovery_rejects_unusable_and_unfinished_contact_strings(content):
+    settings = Settings.isolated()
+    settings.openrouter_key = SecretStr("synthetic")
+
+    def post(_url, **_kwargs):
+        return response(
+            {
+                "model": NEMOTRON_FREE,
+                "choices": [{"message": {"content": content}}],
+            }
+        )
+
+    with pytest.raises(UnverifiedExtraction, match="verify the résumé") as failed:
+        extract(
+            OpenRouter(settings, post), "Casey Example\nSkills: SQL", Extraction, synthetic=True
+        )
+    assert failed.value.contact is None
 
 
 def test_free_route_errors():

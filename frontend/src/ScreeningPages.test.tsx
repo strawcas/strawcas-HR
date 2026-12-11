@@ -63,15 +63,25 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-test('autofill preserves edited fields and prepares a manual submission', async () => {
-  const upload = vi.fn(async () =>
-    response({
-      name: 'Extracted Name',
-      email: 'candidate@example.com',
-      phone: '+1 202 555 0100',
-      receipt: 'receipt',
-    }),
-  )
+test('autofill preserves edited fields and keeps the receipt after a partial retry', async () => {
+  const upload = vi
+    .fn()
+    .mockResolvedValueOnce(
+      response({
+        name: 'Extracted Name',
+        email: 'candidate@example.com',
+        phone: null,
+        receipt: 'receipt',
+      }),
+    )
+    .mockResolvedValueOnce(
+      response({
+        name: 'Extracted Name',
+        email: 'candidate@example.com',
+        phone: '+1 202 555 0100',
+        receipt: '',
+      }),
+    )
   vi.stubGlobal('fetch', upload)
   render(
     <form aria-label="Intake">
@@ -86,7 +96,8 @@ test('autofill preserves edited fields and prepares a manual submission', async 
   fireEvent.change(screen.getByLabelText('Résumé'), {
     target: { files: [new File(['fixture'], 'resume.pdf')] },
   })
-  fireEvent.click(screen.getByRole('button', { name: 'Use AI autofill' }))
+  const autofill = screen.getByRole('button', { name: 'Use AI autofill' })
+  fireEvent.click(autofill)
   await screen.findByText(/Autofill finished/)
   expect((name as HTMLInputElement).value).toBe('My corrected name')
   expect(
@@ -97,6 +108,13 @@ test('autofill preserves edited fields and prepares a manual submission', async 
   expect(new FormData(form).get('ai_screening')).toBe('no')
   fireEvent.click(screen.getByRole('checkbox', { name: /Allow AI to assess/ }))
   expect(new FormData(form).get('ai_screening')).toBe('yes')
+  fireEvent.click(autofill)
+  await screen.findByText(/Autofill finished/)
+  const phone = screen.getByRole<HTMLInputElement>('textbox', {
+    name: 'Phone number',
+  })
+  expect(phone.value).toBe('+1 202 555 0100')
+  expect(new FormData(form).get('extraction_receipt')).toBe('receipt')
 })
 
 test('staff autofill confirms opt-in and reports rate limits without disabling entry', async () => {

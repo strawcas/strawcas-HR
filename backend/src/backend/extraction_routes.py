@@ -7,7 +7,7 @@ from backend.ai_quota import Quota
 from backend.applications import eligible
 from backend.dependencies import Db, Staff
 from backend.errors import Problem
-from backend.extraction import Extraction, extract
+from backend.extraction import Extraction, UnverifiedExtraction, extract
 from backend.forms import bounded_form, resume_field
 from backend.intake_ai import COOKIE, NOTICE, RECEIPT_AGE, digest, owner_for, store_receipt
 from backend.job_models import Job
@@ -39,24 +39,32 @@ async def autofill(job: Job, request: Request, response: Response, db: Db, *, st
     def process():
         client.headers()
         text = extract_text(resume)
-        with quota.reserve(
-            peer=digest(peer),
-            job_id=job_id,
-            free=client.settings.openrouter_extraction_model.endswith(":free"),
-        ):
-            result = extract(
-                client, text, Extraction, synthetic=synthetic, record=request.app.state.ai_record
-            )
-        receipt = store_receipt(db, job_id, resume, owner, result)
+        try:
+            with quota.reserve(
+                peer=digest(peer),
+                job_id=job_id,
+                free=client.settings.openrouter_extraction_model.endswith(":free"),
+            ):
+                result = extract(
+                    client,
+                    text,
+                    Extraction,
+                    synthetic=synthetic,
+                    record=request.app.state.ai_record,
+                )
+        except UnverifiedExtraction as error:
+            if error.contact is None:
+                raise
+            return {**error.contact.model_dump(), "receipt": ""}
         return {
             "name": result.name,
             "email": result.email,
             "phone": result.phone,
-            "receipt": receipt,
+            "receipt": store_receipt(db, job_id, resume, owner, result),
         }
 
     result = await run_in_threadpool(process)
-    if not staff:
+    if not staff and result["receipt"]:
         response.set_cookie(
             COOKIE,
             owner,

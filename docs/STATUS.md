@@ -118,6 +118,8 @@ GPT-6 Luna passed the deterministic acceptance suite. All 24 extractions and 24 
 
 The latest isolated checks passed 107 Python tests, 16 Vitest tests, seven Chromium tests and six disposable PostgreSQL tests. Backend coverage was 86.5% and frontend line coverage was 94.3%. The frontend build passed.
 
+Autofill can recover verified contact fields from incomplete model output or from a response with unverified qualifications. It issues an extraction receipt only after the full result passes validation. Applications submitted with screening consent and no receipt use the worker’s qualifications-only extraction.
+
 The Jev fixture contains 30 labeled rows covering 10 distinct contexts. The 10 TypeSafe responses were valid, but no case reached the pass threshold. Interview-question acceptance remains pending a new distinct, independently labeled holdout and passing calibration. OpenRouter's registry showed the tested OpenAI endpoint as eligible for ZDR. Real-applicant AI remains disabled while account logging, sharing and retention controls await confirmation. [Screening verification and remaining criteria](PLAN_SCREENING.md)
 
 ## Onboarding

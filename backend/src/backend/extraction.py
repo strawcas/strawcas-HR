@@ -2,6 +2,7 @@ import re
 from time import monotonic
 
 from pydantic import BaseModel, ConfigDict, EmailStr, TypeAdapter, ValidationError
+from pydantic_core import from_json
 
 from backend.ai_telemetry import Measurement, Record, discard
 from backend.audit import new_id
@@ -39,10 +40,20 @@ class Qualifications(StrictOutput):
     certifications: list[Fact]
 
 
-class Extraction(Qualifications):
+class ContactSuggestions(StrictOutput):
     name: str | None
     email: str | None
     phone: str | None
+
+
+class Extraction(Qualifications, ContactSuggestions):
+    pass
+
+
+class UnverifiedExtraction(Problem):
+    def __init__(self, contact: ContactSuggestions | None):
+        super().__init__(503, "AI could not verify the résumé fields. You can continue manually.")
+        self.contact = contact
 
 
 def normalized(value: str) -> str:
@@ -58,7 +69,7 @@ def unambiguous(values: list[str]) -> str | None:
     return next(iter(unique.values())) if len(unique) == 1 else None
 
 
-def contact_hints(result: Extraction, text: str) -> None:
+def contact_hints(result: ContactSuggestions, text: str) -> None:
     if result.name is None:
         result.name = unambiguous(LABELED_NAME.findall(text))
     if result.email is None:
@@ -118,31 +129,53 @@ def validate_sources(result: Qualifications, text: str) -> None:
                 raise ValueError
     preserve_tenure(result, text)
     if isinstance(result, Extraction):
-        if result.name is not None:
-            name = normalized(result.name)
-            if not 1 <= len(name) <= 160 or not re.search(
-                rf"(?<!\w){re.escape(name)}(?!\w)", source
-            ):
-                result.name = None
-        if result.email is not None:
-            try:
-                EMAIL_FIELD.validate_python(result.email)
-                emails = re.findall(r"[\w.+-]+@[\w.-]+\.[a-z]+", source)
-                if normalized(result.email) not in emails:
-                    result.email = None
-            except ValidationError:
+        validate_contacts(result, text, source)
+
+
+def validate_contacts(result: ContactSuggestions, text: str, source: str) -> None:
+    if result.name is not None:
+        name = result.name.strip()
+        if 1 <= len(name) <= 160 and re.search(
+            rf"(?<!\w){re.escape(normalized(name))}(?!\w)", source
+        ):
+            result.name = name
+        else:
+            result.name = None
+    if result.email is not None:
+        try:
+            EMAIL_FIELD.validate_python(result.email)
+            if normalized(result.email) not in CONTACT_EMAIL.findall(source):
                 result.email = None
-        if result.phone is not None:
-            numbers = re.findall(r"\+?[0-9][0-9 ()\-.]{5,}[0-9]", text)
-            phone = digits(result.phone)
-            if not (
-                10 <= len(phone) <= 15
-                and len(result.phone) <= 50
-                and re.fullmatch(r"\+?[\d ()\-.]+", result.phone)
-                and any(phone == digits(number) for number in numbers)
-            ):
-                result.phone = None
-        contact_hints(result, text)
+        except ValidationError:
+            result.email = None
+    if result.phone is not None:
+        numbers = re.findall(r"\+?[0-9][0-9 ()\-.]{5,}[0-9]", text)
+        phone = digits(result.phone)
+        if not (
+            10 <= len(phone) <= 15
+            and len(result.phone) <= 50
+            and re.fullmatch(r"\+?[\d ()\-.]+", result.phone)
+            and any(phone == digits(number) for number in numbers)
+        ):
+            result.phone = None
+    contact_hints(result, text)
+
+
+def recover_contacts(content: str, source: str) -> ContactSuggestions | None:
+    try:
+        fields = from_json(content, allow_partial=True)
+    except ValueError:
+        return None
+    if not isinstance(fields, dict):
+        return None
+    contact = ContactSuggestions.model_validate(
+        {
+            field: value if isinstance(value := fields.get(field), str) else None
+            for field in ContactSuggestions.model_fields
+        }
+    )
+    validate_contacts(contact, source, normalized(source))
+    return contact if contact.name or contact.email or contact.phone else None
 
 
 def extract[T: Qualifications](
@@ -160,6 +193,7 @@ def extract[T: Qualifications](
     usage = None
     provider = None
     status = 200
+    content = ""
     try:
         scope = (
             "Copy the applicant's full name, email, and phone from the contact header whenever present. "
@@ -192,7 +226,8 @@ def extract[T: Qualifications](
         )
         usage = reply.usage
         model, provider = reply.model, reply.provider
-        result = schema.model_validate_json(reply.choices[0].message.content or "")
+        content = reply.choices[0].message.content or ""
+        result = schema.model_validate_json(content)
         validate_sources(result, source)
         return result
     except Problem as error:
@@ -202,9 +237,8 @@ def extract[T: Qualifications](
         raise
     except (ValidationError, ValueError):
         status = 503
-        raise Problem(
-            503, "AI could not verify the résumé fields. You can continue manually."
-        ) from None
+        contact = recover_contacts(content, source) if schema is Extraction else None
+        raise UnverifiedExtraction(contact) from None
     finally:
         duration = int((monotonic() - started) * 1000)
         key = execution_id or new_id()

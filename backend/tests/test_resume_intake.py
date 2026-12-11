@@ -174,6 +174,71 @@ def test_extraction_denials_make_no_model_calls(pilot):
     assert client.post(public, files=file, data=consent).status_code == 404
 
 
+@pytest.mark.parametrize("staff", [False, True])
+@pytest.mark.parametrize("truncated", [False, True])
+def test_autofill_keeps_verified_contacts_when_qualifications_fail(pilot, staff, truncated):
+    client, _, _ = pilot
+    job = make_job(client)
+    settings = client.app.state.settings
+    settings.screening_synthetic_organization_id = client.get("/api/me", headers=R).json()[
+        "organization"
+    ]["id"]
+    settings.openrouter_key = SecretStr("synthetic")
+    contact = dict(name="Casey Example", email="casey@example.com", phone="+1 202 555 0147")
+    if truncated:
+        content = json.dumps(contact)[:-1] + ', "skills":[{"value":"SQL'
+    else:
+        content = json.dumps(
+            dict(
+                **contact,
+                skills=[{"value": "SQL queries", "evidence": "Skills: SQL"}],
+                experience=[],
+                education=[],
+                certifications=[],
+            )
+        )
+
+    def post(url, **kwargs):
+        schema = kwargs["json"]["response_format"]["json_schema"]["schema"]
+        assert list(schema["properties"])[:3] == list(contact)
+        return httpx.Response(
+            200,
+            request=httpx.Request("POST", url),
+            json={"model": NEMOTRON_FREE, "choices": [{"message": {"content": content}}]},
+        )
+
+    client.app.state.openrouter = OpenRouter(settings, post)
+    document = Document()
+    for line in (contact["name"], f"{contact['email']} | {contact['phone']}", "Skills: SQL"):
+        document.add_paragraph(line)
+    output = BytesIO()
+    document.save(output)
+    files = {"resume": ("resume.docx", output.getvalue())}
+    route = f"/api/jobs/{job['id']}" if staff else f"/api/public/jobs/{job['public_id']}"
+    headers = R if staff else {}
+    response = client.post(
+        f"{route}/resume-extraction",
+        headers=headers,
+        files=files,
+        data={"ai_autofill": "yes", "ai_notice": NOTICE},
+    )
+    assert response.status_code == 200
+    assert response.json() == {**contact, "receipt": ""}
+    assert "Set-Cookie" not in response.headers
+    submitted = client.post(
+        f"{route}/applications",
+        headers=headers,
+        files=files,
+        data={**contact, "source": "Referral", "ai_notice": NOTICE, "ai_screening": "yes"},
+    )
+    assert submitted.status_code == (201 if staff else 200)
+    with client.app.state.session_factory() as db:
+        row = db.scalars(select(Application).where(Application.job_id == job["id"])).one()
+        assert row.screening_pending
+        assert db.scalar(select(ExtractionReceipt)) is None
+        assert db.scalar(select(ResumeQualifications)) is None
+
+
 @pytest.mark.parametrize("mismatch", ["job", "staff", "file", "expired", "consumed"])
 def test_extraction_receipt_cannot_attach_to_a_different_intake(pilot, mismatch):
     client, _, storage = pilot

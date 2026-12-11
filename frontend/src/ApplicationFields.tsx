@@ -159,7 +159,7 @@ export function IntakeFields({
         }
         return next
       })
-      setReceipt(suggested.receipt)
+      if (suggested.receipt) setReceipt(suggested.receipt)
       setMessage(
         'Autofill finished. Review and complete the fields before submitting.',
       )
