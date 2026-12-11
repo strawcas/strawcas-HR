@@ -60,9 +60,9 @@ class Settings(BaseSettings):
     screening_max_attempts: PositiveInt = 2
     screening_max_model_calls: PositiveInt = 8
     screening_max_tool_calls: PositiveInt = 12
-    screening_max_input_tokens_per_call: PositiveInt = 8000
-    screening_max_output_tokens_per_call: PositiveInt = 2048
-    screening_max_total_tokens: PositiveInt = 32000
+    screening_max_input_tokens_per_call: PositiveInt = 16_000
+    screening_max_output_tokens_per_call: PositiveInt = 4_096
+    screening_max_total_tokens: PositiveInt = 64_000
     langfuse_public_key: str = ""
     langfuse_secret_key: SecretStr = SecretStr("")
     langfuse_base_url: str = ""

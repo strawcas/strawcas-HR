@@ -89,6 +89,8 @@ The screening implementation includes optional résumé autofill, applicant opt-
 
 Use `OPENROUTER_KEY` for local API and worker traffic and `OPENROUTER_EVAL_KEY` for live evaluations. Extraction and screening default to the September 22, 2026 GPT-6 Luna snapshot on OpenAI. Configure their model IDs independently and override their provider slugs as needed. Manage each key's spending limit in OpenRouter. The application allows 50 requests per minute, 900 requests in a rolling 24 hours, and 25 concurrent requests. If a free route is configured, it also respects the free-model minute cap and the key's reported daily allowance.
 
+Screening defaults to 16,000 estimated input tokens and 4,096 output tokens per model call, with a 64,000-token budget for the run, including qualification extraction and retries. Résumé autofill also uses the 4,096-token output limit. Restart the API and worker after changing token settings. New runs, including recruiter retries, use the new limits.
+
 Set `SCREENING_SYNTHETIC_ORGANIZATION_ID` only for a workspace containing synthetic applicants and documents. Real-applicant processing requires the applicant's opt-in and verified settings for the configured model, provider, and OpenRouter account. Keep `OPENROUTER_PRIVACY_VERIFIED=false` until that review is complete. Manual applications and recruiter actions remain available while real-applicant AI is disabled. If OpenRouter credits run out, use manual entry for autofill and explicitly retry eligible screening failures after restoring credits.
 
 ```powershell

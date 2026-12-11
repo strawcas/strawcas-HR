@@ -130,6 +130,9 @@ def test_screening_graph_and_freshness(pilot):
     run = profile["runs"][0]
     assert run["status"] == "completed", run
     assert run["input_tokens"] == 150
+    assert run["configuration"]["input_tokens"] == 16_000
+    assert run["configuration"]["total_tokens"] == 64_000
+    assert [payload["max_tokens"] for payload in payloads] == [4_096, 4_096, 4_096]
     assert run["assessment"]["evidence"] == {"r4": "Skills: SQL"}
     assert profile["qualifications"]["skills"] == [{"value": "SQL", "evidence": "Skills: SQL"}]
     assert "candidate@example.com" not in repr(payloads)
@@ -625,13 +628,14 @@ def test_screening_credit_failure_releases_claim_without_retry_and_keeps_prior_r
 def test_screening_snapshot_bounds_request_timeout_and_output(pilot):
     client, worker, _, payloads = setup_worker(pilot)
     settings = worker.router.settings
+    default_output_tokens = settings.screening_max_output_tokens_per_call
     settings.screening_model_timeout_seconds = 3
     settings.screening_max_output_tokens_per_call = 128
     _, application = save_candidate(client)
     path = f"/api/applications/{application['id']}/screening"
     assert client.post(path, headers=R, json={"request_key": "test-snapshot"}).status_code == 202
     settings.screening_model_timeout_seconds = 45
-    settings.screening_max_output_tokens_per_call = 2048
+    settings.screening_max_output_tokens_per_call = default_output_tokens
     original = worker.router.post
     timeouts = []
 
