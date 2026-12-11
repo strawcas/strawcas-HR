@@ -27,13 +27,22 @@ BROWSER_EMAIL = "browser-screening@example.com"
 def offline_model(url: str, **kwargs) -> httpx.Response:
     body = kwargs["json"]
     if "response_format" in body:
+        autofill = body["response_format"]["json_schema"]["name"] == "Extraction"
+        if autofill:
+            skill = {"value": "SQL", "evidence": SQL}
+        else:
+            source = body["messages"][1]["content"]
+            line = next(
+                int(line.split(":")[0]) for line in source.splitlines() if line.endswith(SQL)
+            )
+            skill = {"value": "SQL", "line": line}
         fields: dict[str, object] = {
-            "skills": [{"value": "SQL", "evidence": SQL}],
+            "skills": [skill],
             "experience": [],
             "education": [],
             "certifications": [],
         }
-        if body["response_format"]["json_schema"]["name"] == "Extraction":
+        if autofill:
             fields.update(name=BROWSER_NAME, email=BROWSER_EMAIL, phone=None)
         message = {"content": json.dumps(fields)}
     else:

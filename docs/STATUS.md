@@ -120,6 +120,8 @@ The latest isolated checks passed 107 Python tests, 16 Vitest tests, seven Chrom
 
 Autofill can recover verified contact fields from incomplete model output or from a response with unverified qualifications. It issues an extraction receipt only after the full result passes validation. Applications submitted with screening consent and no receipt use the worker’s qualifications-only extraction.
 
+Screening extraction uses numbered résumé lines to keep responses within the model budget. The worker resolves the references and verifies each fact against its cited line before saving qualifications. A 49-line synthetic PDF completed screening on the first attempt with GPT-6 Luna. Extraction returned 43 verified facts in 556 of the 2,048 available output tokens. The run used the evaluation key and reported USD 0.000866125 across three calls.
+
 The Jev fixture contains 30 labeled rows covering 10 distinct contexts. The 10 TypeSafe responses were valid, but no case reached the pass threshold. Interview-question acceptance remains pending a new distinct, independently labeled holdout and passing calibration. OpenRouter's registry showed the tested OpenAI endpoint as eligible for ZDR. Real-applicant AI remains disabled while account logging, sharing and retention controls await confirmation. [Screening verification and remaining criteria](PLAN_SCREENING.md)
 
 ## Onboarding

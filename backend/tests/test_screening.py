@@ -34,7 +34,7 @@ FINDINGS = {
     "interview_questions": [{**FACT, "text": "How did you use SQL?", "requirement_id": "j1"}],
 }
 QUALIFICATIONS = {
-    "skills": [{"value": "SQL", "evidence": "Skills: SQL"}],
+    "skills": [{"value": "SQL", "line": 4}],
     "experience": [],
     "education": [],
     "certifications": [],
@@ -80,6 +80,7 @@ def setup_worker(pilot):
         payloads.append(payload)
         message: dict[str, object]
         if payload.get("response_format"):
+            assert "4: Skills: SQL" in payload["messages"][1]["content"]
             message = {"content": json.dumps(QUALIFICATIONS)}
         elif len(payload["messages"]) == 2:
             message = {"tool_calls": [tool("read_screening_evidence", {"parameter": "{}"})]}
@@ -130,6 +131,7 @@ def test_screening_graph_and_freshness(pilot):
     assert run["status"] == "completed", run
     assert run["input_tokens"] == 150
     assert run["assessment"]["evidence"] == {"r4": "Skills: SQL"}
+    assert profile["qualifications"]["skills"] == [{"value": "SQL", "evidence": "Skills: SQL"}]
     assert "candidate@example.com" not in repr(payloads)
     assert "Sample Applicant" not in repr(payloads)
     assert "EXCLUDE" not in repr(payloads)
@@ -178,6 +180,45 @@ def test_screening_graph_and_freshness(pilot):
     assert len(client.get(path, headers=R).json()["runs"]) == 2
     current = client.get(f"/api/applications/{application['id']}", headers=R).json()
     assert current["stage_id"] == application["stage_id"]
+
+
+@pytest.mark.parametrize(("line", "value"), [(3, "SQL"), (999, "SQL"), (True, "[applicant]")])
+def test_screening_rejects_invalid_qualification_references(pilot, line, value):
+    client, worker, records, _ = setup_worker(pilot)
+    worker.router.settings.screening_max_attempts = 1
+    _, application = save_candidate(client)
+    path = f"/api/applications/{application['id']}/screening"
+
+    def post(url, **kwargs):
+        assert "response_format" in kwargs["json"]
+        fields = {**QUALIFICATIONS, "skills": [{"value": value, "line": line}]}
+        return httpx.Response(
+            200,
+            request=httpx.Request("POST", url),
+            json={
+                "model": NEMOTRON_FREE,
+                "choices": [{"message": {"content": json.dumps(fields)}}],
+            },
+        )
+
+    original = worker.router.post
+    worker.router.post = post
+    assert worker.process_one()
+    profile = client.get(path, headers=R).json()
+    failed = profile["runs"][0]
+    assert failed["status"] == "failed" and failed["assessment"] is None
+    assert failed["error"] == "AI could not verify the résumé qualifications needed for screening."
+    assert profile["qualifications"] is None
+    assert not any(item.activity == "openrouter.screening" for item in records)
+
+    worker.router.post = original
+    retry = f"/api/screening/executions/{failed['id']}/retry"
+    assert (
+        client.post(retry, headers=R, json={"request_key": "qualification-retry"}).status_code
+        == 202
+    )
+    assert worker.process_one()
+    assert client.get(path, headers=R).json()["runs"][0]["status"] == "completed"
 
 
 def test_graph_reuses_autofill_and_persists_all_sections_with_grounded_evidence(pilot):
