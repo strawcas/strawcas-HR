@@ -8,13 +8,26 @@ async function fillDemo(page: Page) {
   await page.getByLabel('Job title').fill('Recruiter')
 }
 
-for (const width of [360, 768, 1440]) {
+for (const width of [360, 640, 768, 1440]) {
   test(`landing sections and previews fit at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 850 })
     await page.goto('/')
     await expect(
       page.getByRole('navigation', { name: 'Public navigation' }),
     ).toBeVisible()
+    const brand = page
+      .getByRole('banner')
+      .getByRole('link', { name: 'Strawcas HR' })
+    const logo = brand.locator('img')
+    await expect(logo).toHaveAttribute('src', '/logo.png')
+    await expect(logo).toHaveJSProperty('complete', true)
+    expect(
+      await logo.evaluate((image: HTMLImageElement) => image.naturalWidth),
+    ).toBeGreaterThan(0)
+    await expect(page.locator('link[rel="icon"]')).toHaveAttribute(
+      'href',
+      '/logo.png',
+    )
     for (const name of [
       'Recruitment, simplified.',
       'A clearer view of hiring',
@@ -31,7 +44,7 @@ for (const width of [360, 768, 1440]) {
     const main = page.getByRole('main')
     const images = main.locator('img')
     await expect(main.getByRole('img')).toHaveCount(2)
-    await expect(images).toHaveCount(4)
+    await expect(images).toHaveCount(3)
     await expect(page.getByText('Sample workspace')).toHaveCount(0)
     await expect(page.locator('a[href^="/previews/"]')).toHaveCount(0)
     for (const preview of await images.all()) {
@@ -211,4 +224,5 @@ test('anonymous visitors are redirected from the staff dashboard to sign-in', as
   await page.goto('/dashboard')
   await expect(page).toHaveURL(/\/sign-in$/)
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
+  await expect(page.locator('main img')).toHaveAttribute('src', '/logo.png')
 })

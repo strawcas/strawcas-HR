@@ -1,21 +1,24 @@
 @import '@fontsource-variable/inter';
-@import '@fontsource-variable/playfair-display';
+@import '@fontsource-variable/nunito';
 @import 'tailwindcss';
 
 @theme {
-  --color-ivory: #f7f3e8;
-  --color-surface: #fffdf8;
-  --color-ink: #302e2a;
-  --color-sand: #e6ddd0;
-  --color-butter: #e9c46a;
-  --color-gold: #d9b353;
-  --color-taupe: #6c665b;
+  --color-ivory: #fbf5e9;
+  --color-surface: #fffdf9;
+  --color-ink: #332d25;
+  --color-sand: #e9dcc7;
+  --color-butter: #ffcc40;
+  --color-gold: #f5bb29;
+  --color-honey: #ffedb6;
+  --color-taupe: #665e51;
+  --color-control: #8d7b61;
+  --color-focus: #805710;
   --color-forest: #426b50;
   --color-warning: #946315;
   --color-danger: #a43b3b;
   --color-slate: #526579;
   --font-sans: 'Inter Variable', sans-serif;
-  --font-editorial: 'Playfair Display Variable', Georgia, serif;
+  --font-heading: 'Nunito Variable', system-ui, sans-serif;
 }
 
 @layer base {
@@ -23,10 +26,10 @@
     @apply bg-ivory text-ink font-sans text-sm;
   }
   h1 {
-    @apply font-editorial text-3xl font-semibold leading-tight sm:text-4xl;
+    @apply font-heading text-3xl font-extrabold leading-tight tracking-tight sm:text-4xl;
   }
   h2 {
-    @apply font-editorial text-xl font-semibold sm:text-2xl;
+    @apply font-heading text-xl font-extrabold tracking-tight sm:text-2xl;
   }
   button {
     @apply cursor-pointer;
@@ -35,7 +38,7 @@
     @apply cursor-not-allowed opacity-60;
   }
   :focus-visible {
-    @apply outline-2 outline-offset-3 outline-slate;
+    @apply outline-2 outline-offset-3 outline-focus;
   }
   label {
     @apply grid content-start gap-1.5 font-medium;
@@ -43,7 +46,7 @@
   input,
   select,
   textarea {
-    @apply w-full min-w-0 rounded-lg border border-sand bg-surface px-3 py-2.5 text-sm font-normal;
+    @apply w-full min-w-0 rounded-lg border border-control bg-surface px-3 py-2.5 text-sm font-normal;
   }
   input[type='file']::file-selector-button {
     @apply mr-2 cursor-pointer rounded-md border-0 bg-ivory px-2 py-1.5 font-medium;
@@ -137,7 +140,7 @@
     @apply min-w-0 rounded-xl border border-sand bg-surface p-5 sm:p-7;
   }
   .demo-card :is(input, select, textarea) {
-    @apply min-h-11 border-[#8b7f6e];
+    @apply min-h-11;
   }
   .demo-card [aria-invalid='true'] {
     @apply border-danger;
@@ -146,16 +149,22 @@
     @apply min-h-screen lg:grid lg:grid-cols-[15.5rem_minmax(0,1fr)];
   }
   .sidebar {
-    @apply flex flex-col gap-4 border-b border-sand bg-[#f3eddf] p-4 lg:sticky lg:top-0 lg:h-screen lg:border-r lg:border-b-0 lg:p-6;
+    @apply flex flex-col gap-4 border-b border-sand bg-surface p-4 lg:sticky lg:top-0 lg:h-screen lg:border-r lg:border-b-0 lg:p-6;
   }
   .workspace-content {
     @apply mx-auto w-full max-w-[1450px] min-w-0 px-4 py-6 sm:px-8 lg:px-10 lg:py-10;
   }
   .brand {
-    @apply flex items-center gap-2.5 font-editorial text-xl font-bold whitespace-nowrap;
+    @apply flex min-w-0 items-center gap-1.5 whitespace-nowrap;
   }
   .brand-mark {
-    @apply grid size-9 shrink-0 place-items-center rounded-lg bg-butter;
+    @apply size-12 shrink-0 object-contain;
+  }
+  .brand-wordmark {
+    @apply flex items-center gap-1.5 font-heading text-[1.65rem] leading-none font-black tracking-tight;
+  }
+  .brand-wordmark > span {
+    @apply rounded-lg bg-butter px-1.5 py-1 text-[0.68em];
   }
   .sidebar .organization {
     @apply truncate text-xs font-semibold text-taupe lg:mt-3;
@@ -167,7 +176,7 @@
     @apply flex items-center gap-2.5 rounded-lg px-2.5 py-2.5 font-medium hover:bg-ivory lg:px-3;
   }
   .sidebar nav a.active {
-    @apply bg-[#f4dfac] font-semibold;
+    @apply bg-honey font-semibold;
   }
   .sidebar-footer {
     @apply flex flex-wrap items-center gap-2 lg:mt-auto lg:grid lg:border-t lg:border-sand lg:pt-4;
@@ -191,13 +200,13 @@
     @apply mb-4 flex flex-wrap items-center justify-between gap-3;
   }
   .panel {
-    @apply mb-5 min-w-0 rounded-xl border border-sand bg-surface p-4 sm:p-6;
+    @apply mb-5 min-w-0 rounded-xl border border-sand bg-surface p-4 shadow-xs sm:p-6;
   }
   .panel > h2 {
     @apply mb-4;
   }
   .button {
-    @apply inline-flex min-h-10 w-fit items-center justify-center gap-2 rounded-lg border border-sand bg-surface px-3.5 py-2 text-center text-sm font-semibold text-ink hover:bg-ivory;
+    @apply inline-flex min-h-10 w-fit items-center justify-center gap-2 rounded-lg border border-control bg-surface px-3.5 py-2 text-center text-sm font-semibold text-ink hover:bg-ivory;
   }
   .primary {
     @apply border-transparent bg-butter hover:bg-gold;
@@ -317,10 +326,10 @@
     @apply mt-8;
   }
   .board {
-    @apply grid auto-cols-[minmax(14rem,1fr)] grid-flow-col gap-3 overflow-x-auto pb-3;
+    @apply grid auto-cols-[minmax(13.5rem,1fr)] grid-flow-col gap-3 overflow-x-auto pb-3;
   }
   .lane {
-    @apply min-h-36 rounded-xl border border-sand bg-[#f1ebdc] p-3;
+    @apply min-h-36 rounded-xl border border-sand bg-ivory p-3;
   }
   .lane h3 {
     @apply mb-3 flex items-center justify-between font-semibold;
@@ -344,19 +353,19 @@
     @apply grid gap-2 hover:border-gold;
   }
   .metric svg {
-    @apply text-slate;
+    @apply box-content rounded-lg bg-honey p-2 text-ink;
   }
   .metric span {
     @apply font-medium text-taupe;
   }
   .metric strong {
-    @apply font-editorial text-3xl;
+    @apply font-heading text-3xl font-extrabold tabular-nums;
   }
   .authentication {
     @apply grid min-h-screen place-content-center px-4 py-10;
   }
   .auth-card {
-    @apply grid w-[min(26rem,calc(100vw-2rem))] gap-4 rounded-xl border border-sand bg-surface p-6 sm:p-8;
+    @apply grid w-[min(26rem,calc(100vw-2rem))] gap-4 rounded-xl border border-sand border-t-4 border-t-butter bg-surface p-6 shadow-xs sm:p-8;
   }
   .auth-card h1 {
     @apply mt-2;

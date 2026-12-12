@@ -116,32 +116,15 @@ export default function LandingPage() {
               </Link>
             </div>
           </div>
-          <figure className="landing-hero-art relative isolate min-w-0 overflow-hidden rounded-xl border border-[#cfc2a9] bg-ivory shadow-[0_16px_36px_#302e2a1a]">
+          <figure className="landing-hero-art min-w-0 rounded-2xl border border-sand bg-honey p-3 sm:p-5 lg:p-6">
             <img
-              src="/landing/sunlit-mascot.webp"
-              width={1440}
-              height={810}
+              src="/previews/recruitment-overview.png"
+              width={1540}
+              height={780}
               fetchPriority="high"
-              className="aspect-[4/3] w-full object-cover object-right sm:aspect-[8/5]"
-              alt=""
+              className="block h-auto w-full rounded-xl border border-sand bg-surface shadow-sm"
+              alt="Strawcas HR dashboard with active openings, applicant totals, and counts by stage."
             />
-            <div className="absolute bottom-[6%] left-[4%] w-[74%] overflow-hidden rounded-lg border border-sand bg-surface shadow-[0_12px_28px_#302e2a35]">
-              <div
-                className="flex gap-1 border-b border-sand px-3 py-2 sm:gap-1.5 sm:px-4 sm:py-2.5"
-                aria-hidden="true"
-              >
-                <span className="size-1.5 rounded-full bg-[#c2af91]" />
-                <span className="size-1.5 rounded-full bg-[#c2af91]" />
-                <span className="size-1.5 rounded-full bg-[#c2af91]" />
-              </div>
-              <img
-                src="/previews/recruitment-overview.png"
-                width={1540}
-                height={780}
-                className="block h-auto w-full"
-                alt="Strawcas HR dashboard with active openings, applicant totals, and counts by stage."
-              />
-            </div>
           </figure>
         </div>
       </section>
@@ -159,7 +142,7 @@ export default function LandingPage() {
               key={title}
               className="landing-feature rounded-xl border border-sand bg-surface p-6"
             >
-              <span className="grid size-10 place-items-center rounded-lg bg-[#f3e5bf] text-ink">
+              <span className="grid size-10 place-items-center rounded-lg bg-honey text-ink">
                 <Icon size={21} aria-hidden />
               </span>
               <h3 className="mt-5 text-lg font-semibold">{title}</h3>
@@ -207,17 +190,17 @@ export default function LandingPage() {
         <figure className="landing-scroll-art mt-6 rounded-xl border border-sand bg-ivory p-3 sm:p-5">
           <img
             src="/previews/recruitment-pipeline.png"
-            width={1212}
+            width={1370}
             height={269}
             loading="lazy"
             className="block h-auto w-full"
-            alt="Recruitment pipeline with sample candidates in Applied, Screening, Interview, Offer, and Hired stages."
+            alt="Recruitment pipeline with sample candidates in Applied, Screening, Interview, Offer, and Hired, and an empty Rejected stage."
           />
         </figure>
       </section>
 
       <section
-        className="border-y border-sand bg-[#f0e7d1]"
+        className="border-y border-sand bg-ivory"
         aria-labelledby="recruiter-benefits"
       >
         <div className="site-width site-section grid items-center gap-7 md:grid-cols-2 md:gap-12">
@@ -248,7 +231,7 @@ export default function LandingPage() {
             height={800}
             loading="lazy"
             decoding="async"
-            className="landing-scroll-art aspect-[3/2] w-full rounded-xl border border-[#cfc2a9] bg-ivory object-cover"
+            className="landing-scroll-art aspect-[3/2] w-full rounded-xl border border-sand bg-ivory object-cover"
             alt=""
           />
         </div>

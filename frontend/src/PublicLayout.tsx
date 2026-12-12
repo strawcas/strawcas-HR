@@ -56,7 +56,7 @@ export default function PublicLayout() {
               Sign in
             </Link>
           </nav>
-          <Link className="button primary hidden sm:inline-flex" to={DEMO_LINK}>
+          <Link className="button primary hidden md:inline-flex" to={DEMO_LINK}>
             {DEMO_LABEL} <ArrowUpRight size={16} aria-hidden />
           </Link>
         </div>

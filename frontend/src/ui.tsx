@@ -1,16 +1,23 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowUpRight, Cat, Inbox } from 'lucide-react'
+import { ArrowUpRight, Inbox } from 'lucide-react'
 import { errorText } from './api'
 import type { Activity } from './types'
 
 export function Brand() {
   return (
     <div className="brand">
-      <span className="brand-mark">
-        <Cat size={21} aria-hidden />
-      </span>{' '}
-      Strawcas HR
+      <img
+        className="brand-mark"
+        src="/logo.png"
+        width={48}
+        height={48}
+        alt=""
+      />
+      <span className="sr-only">Strawcas HR</span>
+      <span className="brand-wordmark" aria-hidden="true">
+        strawcas <span>HR</span>
+      </span>
     </div>
   )
 }

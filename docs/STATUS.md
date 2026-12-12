@@ -146,4 +146,10 @@ The development project has the Supabase Data API disabled by design. The backen
 
 The dashboard and pipeline previews are static images without captions or image links. Demo confirmations include a branded HTML header and footer plus an equivalent plain-text alternative.
 
-The landing page pairs the product screenshots with two generated WebP photos. Hero entrances, scroll reveals, and transitions on the demo button, feature cards, and FAQ follow the browser’s reduced-motion preference.
+The landing page pairs the dashboard and pipeline screenshots with a recruiting-team photo. Hero entrances, scroll reveals, and transitions on the demo button, feature cards, and FAQ follow the browser’s reduced-motion preference.
+
+## Frontend branding
+
+The public site, candidate application pages, sign-in, and recruiter workspace use the supplied people mark with the Strawcas HR wordmark. The same mark serves as the browser favicon. The shared theme uses cream and warm white surfaces, sun yellow actions, Nunito headings, and Inter body text. The landing page previews show the current dashboard and pipeline. [Brand guidelines and reference](BRAND.md)
+
+The frontend build and offline checks passed, including 134 Python tests, 21 Vitest tests, and 18 Chromium tests. Chromium verified the logo and landing layout at 360, 640, 768, and 1440 pixels, along with keyboard focus and form contrast.
