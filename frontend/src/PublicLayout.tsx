@@ -35,13 +35,13 @@ export default function PublicLayout() {
         Skip to content
       </a>
       <header className="border-b border-sand bg-surface">
-        <div className="site-width flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3.5">
+        <div className="site-width flex flex-col items-center gap-x-4 gap-y-2 py-3.5 md:flex-row md:flex-wrap md:justify-between">
           <Link to={HOME} className="rounded-lg">
             <Brand />
           </Link>
           <nav
             aria-label="Public navigation"
-            className="flex w-full flex-wrap items-center gap-x-4 sm:ml-auto sm:w-auto lg:gap-x-7"
+            className="flex flex-wrap items-center justify-center gap-x-4 md:ml-auto lg:gap-x-7"
           >
             <Link className="site-nav-link" to={FEATURES_LINK}>
               AI features
@@ -65,13 +65,13 @@ export default function PublicLayout() {
         <Outlet />
       </main>
       <footer className="border-t border-sand bg-surface">
-        <div className="site-width flex flex-wrap items-center justify-between gap-4 py-7">
+        <div className="site-width flex flex-col items-center gap-4 py-7 text-center lg:flex-row lg:flex-wrap lg:justify-between">
           <Link to={HOME} className="rounded-lg">
             <Brand />
           </Link>
           <nav
             aria-label="Legal"
-            className="flex flex-wrap items-center gap-x-5"
+            className="flex flex-wrap items-center justify-center gap-x-5"
           >
             <Link className="site-nav-link" to={PRIVACY}>
               {PRIVACY_LABEL}

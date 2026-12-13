@@ -156,6 +156,8 @@ The frontend build and offline checks passed, including 134 Python tests, 21 Vit
 
 The landing page highlights résumé autofill, evidence-based screening, and Agent Activity. The hero shows a sample assessment with a résumé excerpt and an example of insufficient evidence.
 
+The public header centers the wordmark above the navigation below 768 pixels. On narrow screens, the footer centers its branding, legal links, and copyright.
+
 ## AWS frontend publishing lab
 
 Use [Publish a frontend update](../labs/aws_refresh_frontend.ipynb) to publish a committed frontend revision to the existing AWS web stack. It reuses the deployed Lambda package and checks that CloudFormation proposes only a web code update. It verifies the live home page and health endpoint after deployment.

@@ -8,16 +8,40 @@ async function fillDemo(page: Page) {
   await page.getByLabel('Job title').fill('Recruiter')
 }
 
-for (const width of [360, 640, 768, 1440]) {
+for (const width of [320, 360, 640, 767, 768, 1440]) {
   test(`landing sections and previews fit at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 850 })
     await page.goto('/')
-    await expect(
-      page.getByRole('navigation', { name: 'Public navigation' }),
-    ).toBeVisible()
-    const brand = page
-      .getByRole('banner')
-      .getByRole('link', { name: 'Strawcas HR' })
+    const header = page.getByRole('banner')
+    const navigation = header.getByRole('navigation', {
+      name: 'Public navigation',
+    })
+    await expect(navigation).toBeVisible()
+    const brand = header.getByRole('link', { name: 'Strawcas HR' })
+    const footer = page.getByRole('contentinfo')
+    await page.evaluate(() => document.fonts.ready)
+    if (width < 768) {
+      for (const element of [
+        brand,
+        navigation,
+        footer.getByRole('link', { name: 'Strawcas HR' }),
+        footer.getByRole('navigation', { name: 'Legal' }),
+      ]) {
+        const center = await element.evaluate((node) => {
+          const { left, width } = node.getBoundingClientRect()
+          return left + width / 2
+        })
+        expect(center).toBeCloseTo(width / 2, 0)
+      }
+    } else {
+      const brandBox = await brand.boundingBox()
+      const navigationBox = await navigation.boundingBox()
+      expect(brandBox!.x + brandBox!.width).toBeLessThan(navigationBox!.x)
+      expect(brandBox!.y + brandBox!.height / 2).toBeCloseTo(
+        navigationBox!.y + navigationBox!.height / 2,
+        0,
+      )
+    }
     const logo = brand.locator('img')
     await expect(logo).toHaveAttribute('src', '/logo.png')
     await expect(logo).toHaveJSProperty('complete', true)
@@ -54,7 +78,7 @@ for (const width of [360, 640, 768, 1440]) {
         await preview.evaluate((image: HTMLImageElement) => image.naturalWidth),
       ).toBeGreaterThan(0)
     }
-    await expect(page.getByRole('contentinfo')).toBeVisible()
+    await expect(footer).toBeVisible()
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBe(width)
