@@ -1,5 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 
+const heroHeading = 'Applicant tracking system with AI screening'
+
 async function fillDemo(page: Page) {
   await page.getByLabel('Full name').fill('Browser Demo Contact')
   await page.getByLabel('Work email').fill('browser-demo@example.com')
@@ -52,8 +54,20 @@ for (const width of [320, 360, 640, 767, 768, 1440]) {
       'href',
       '/logo.png',
     )
+    const heading = page.getByRole('heading', { name: heroHeading, level: 1 })
+    await expect(heading).toBeVisible()
+    await expect(heading).toHaveCSS(
+      'text-align',
+      width < 1024 ? 'center' : 'left',
+    )
+    if (width < 1024) {
+      const center = await heading.evaluate((node) => {
+        const { left, width } = node.getBoundingClientRect()
+        return left + width / 2
+      })
+      expect(center).toBeCloseTo(width / 2, 0)
+    }
     for (const name of [
-      'AI screening, backed by evidence.',
       'AI tools for recruitment',
       'How it works',
       'See the recruitment pipeline',
@@ -88,9 +102,11 @@ for (const width of [320, 360, 640, 767, 768, 1440]) {
 test('presents the screening evidence and features', async ({ page }) => {
   await page.goto('/')
   const hero = page.getByRole('region', {
-    name: 'AI screening, backed by evidence.',
+    name: heroHeading,
   })
-  const assessment = hero.getByRole('figure', { name: 'Example AI assessment' })
+  const assessment = hero.getByRole('figure', {
+    name: 'Example AI assessment',
+  })
   await expect(assessment.getByText('Supported', { exact: true })).toBeVisible()
   await expect(assessment.getByText(/Wrote SQL queries/)).toBeVisible()
   await expect(assessment.getByText('Insufficient evidence')).toBeVisible()

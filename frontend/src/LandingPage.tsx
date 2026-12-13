@@ -89,20 +89,20 @@ export default function LandingPage() {
         aria-labelledby="landing-title"
       >
         <div className="site-width grid items-center gap-8 pt-10 pb-14 sm:py-20 lg:grid-cols-[0.85fr_minmax(0,1.25fr)] lg:gap-12 lg:py-24">
-          <div className="landing-hero-copy">
+          <div className="landing-hero-copy text-center lg:text-left">
             <h1
               id="landing-title"
               tabIndex={-1}
-              className="max-w-[15ch] text-[clamp(2.65rem,6vw,5rem)] leading-[1.04] tracking-[-0.047em]"
+              className="mx-auto max-w-[20ch] text-[clamp(2.25rem,5.1vw,4.5rem)] leading-[1.04] tracking-[-0.047em] text-balance lg:mx-0"
             >
-              AI screening, backed by evidence.
+              Applicant tracking system with AI screening
             </h1>
-            <p className="mt-6 max-w-[41ch] text-base leading-7 text-ink sm:text-lg sm:leading-8">
-              Autofill applications from résumés, see which job requirements
-              candidates can document, and decide who moves forward in one
-              applicant tracking system.
+            <p className="mx-auto mt-6 max-w-[41ch] text-base leading-7 text-ink sm:text-lg sm:leading-8 lg:mx-0">
+              Autofill applications from résumés, compare candidate
+              qualifications with job requirements, and decide who moves
+              forward.
             </p>
-            <div className="mt-7 flex flex-wrap items-center gap-x-5 gap-y-2">
+            <div className="mt-7 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 lg:justify-start">
               <Link
                 to={DEMO_LINK}
                 className="button primary landing-cta min-h-12 px-5"

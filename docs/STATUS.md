@@ -154,7 +154,7 @@ The public site, candidate application pages, sign-in, and recruiter workspace u
 
 The frontend build and offline checks passed, including 134 Python tests, 21 Vitest tests, and 18 Chromium tests. Chromium verified the logo and landing layout at 360, 640, 768, and 1440 pixels, along with keyboard focus and form contrast.
 
-The landing page highlights résumé autofill, evidence-based screening, and Agent Activity. The hero shows a sample assessment with a résumé excerpt and an example of insufficient evidence.
+The landing page highlights résumé autofill, evidence-based screening, and Agent Activity. The hero introduces the applicant tracking system with AI screening and shows a sample assessment with a résumé excerpt and an example of insufficient evidence. The headline, description, and actions are centered when the hero stacks on smaller screens.
 
 The public header centers the wordmark above the navigation below 768 pixels. On narrow screens, the footer centers its branding, legal links, and copyright.
 
