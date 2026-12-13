@@ -155,3 +155,7 @@ The public site, candidate application pages, sign-in, and recruiter workspace u
 The frontend build and offline checks passed, including 134 Python tests, 21 Vitest tests, and 18 Chromium tests. Chromium verified the logo and landing layout at 360, 640, 768, and 1440 pixels, along with keyboard focus and form contrast.
 
 The landing page highlights résumé autofill, evidence-based screening, and Agent Activity. The hero shows a sample assessment with a résumé excerpt and an example of insufficient evidence. It explains that AI demos use sample data while real-applicant processing is disabled pending provider privacy verification.
+
+## AWS frontend publishing lab
+
+Use [Publish a frontend update](../labs/aws_refresh_frontend.ipynb) to publish a committed frontend revision to the existing AWS web stack. It reuses the deployed Lambda package and checks that CloudFormation proposes only a web code update. It verifies the live home page and health endpoint after deployment.
