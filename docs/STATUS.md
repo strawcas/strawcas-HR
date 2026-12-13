@@ -159,3 +159,5 @@ The landing page highlights résumé autofill, evidence-based screening, and Age
 ## AWS frontend publishing lab
 
 Use [Publish a frontend update](../labs/aws_refresh_frontend.ipynb) to publish a committed frontend revision to the existing AWS web stack. It reuses the deployed Lambda package and checks that CloudFormation proposes only a web code update. It verifies the live home page and health endpoint after deployment.
+
+CloudFormation can list the public Lambda URL as a conditional change because it references the web function ARN. The notebook accepts that dependency only when the preview shows an in-place code update to the function and no direct URL changes.

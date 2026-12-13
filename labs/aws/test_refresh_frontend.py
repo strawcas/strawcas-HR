@@ -5,6 +5,26 @@ from zipfile import ZipFile, ZipInfo
 import pytest
 from refresh_frontend import replace_site, update_web_stack
 
+WEB_URL_DEPENDENCY = {
+    "LogicalResourceId": "WebUrl",
+    "ResourceType": "AWS::Lambda::Url",
+    "Action": "Modify",
+    "Replacement": "Conditional",
+    "Scope": ["Properties"],
+    "Details": [
+        {
+            "Target": {
+                "Attribute": "Properties",
+                "Name": "TargetFunctionArn",
+                "RequiresRecreation": "Always",
+            },
+            "Evaluation": "Dynamic",
+            "ChangeSource": "ResourceAttribute",
+            "CausingEntity": "Web.Arn",
+        }
+    ],
+}
+
 
 def test_replaces_static_files_and_preserves_package_code(tmp_path: Path) -> None:
     original = tmp_path / "original.zip"
@@ -39,15 +59,36 @@ def test_replaces_static_files_and_preserves_package_code(tmp_path: Path) -> Non
 
 
 @pytest.mark.parametrize(
-    ("changed_properties", "updated_at", "failure"),
+    ("changed_properties", "url_change", "updated_at", "failure"),
     [
-        (("Code",), "original", None),
-        (("Code", "Environment"), "original", "changes beyond web code"),
-        (("Code",), "new", "stack changed during this run"),
+        (("Code",), None, "original", None),
+        (("Code",), WEB_URL_DEPENDENCY, "original", None),
+        (("Code", "Environment"), WEB_URL_DEPENDENCY, "original", "changes beyond web code"),
+        (
+            ("Code",),
+            {**WEB_URL_DEPENDENCY, "Replacement": "True"},
+            "original",
+            "changes beyond web code",
+        ),
+        (
+            ("Code",),
+            {
+                **WEB_URL_DEPENDENCY,
+                "Details": [
+                    {**WEB_URL_DEPENDENCY["Details"][0], "CausingEntity": "OtherLambda.Arn"}
+                ],
+            },
+            "original",
+            "changes beyond web code",
+        ),
+        (("Code",), WEB_URL_DEPENDENCY, "new", "stack changed during this run"),
     ],
 )
 def test_executes_web_code_update_when_stack_matches(
-    changed_properties: tuple[str, ...], updated_at: str, failure: str | None
+    changed_properties: tuple[str, ...],
+    url_change: dict | None,
+    updated_at: str,
+    failure: str | None,
 ) -> None:
     calls: list[tuple[str, ...]] = []
 
@@ -57,9 +98,11 @@ def test_executes_web_code_update_when_stack_matches(
             return json.dumps({"StackStatus": "UPDATE_COMPLETE", "LastUpdatedTime": updated_at})
         if args[1] != "describe-change-set":
             return ""
+        dependencies = [{"ResourceChange": url_change}] if url_change else []
         return json.dumps(
             {
                 "Changes": [
+                    *dependencies,
                     {
                         "ResourceChange": {
                             "LogicalResourceId": "Web",
@@ -69,7 +112,7 @@ def test_executes_web_code_update_when_stack_matches(
                             "Scope": ["Properties"],
                             "Details": [{"Target": {"Name": prop}} for prop in changed_properties],
                         }
-                    }
+                    },
                 ]
             }
         )

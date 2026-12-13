@@ -95,6 +95,47 @@ def describe_stack(aws: Callable[..., str], identifier: str) -> dict:
     return stack
 
 
+def is_web_code_update(changes: list[dict]) -> bool:
+    resources = {change["LogicalResourceId"]: change for change in changes}
+    if len(resources) != len(changes) or resources.keys() - {"Web", "WebUrl"}:
+        return False
+
+    web = resources.get("Web", {})
+    if (
+        web.get("ResourceType") != "AWS::Lambda::Function"
+        or web.get("Action") != "Modify"
+        or web.get("Replacement") != "False"
+        or web.get("Scope") != ["Properties"]
+        or {detail["Target"].get("Name") for detail in web.get("Details", [])} != {"Code"}
+    ):
+        return False
+
+    if "WebUrl" not in resources:
+        return True
+
+    # The existing URL depends on Web.Arn, which a code update preserves.
+    url = resources["WebUrl"]
+    details = url.get("Details", [])
+    if (
+        url.get("ResourceType") != "AWS::Lambda::Url"
+        or url.get("Action") != "Modify"
+        or url.get("Replacement") != "Conditional"
+        or url.get("Scope") != ["Properties"]
+        or len(details) != 1
+    ):
+        return False
+    detail = details[0]
+    target = detail["Target"]
+    return (
+        detail.get("Evaluation") == "Dynamic"
+        and detail.get("ChangeSource") == "ResourceAttribute"
+        and detail.get("CausingEntity") == "Web.Arn"
+        and target.get("Attribute") == "Properties"
+        and target.get("Name") == "TargetFunctionArn"
+        and target.get("RequiresRecreation") == "Always"
+    )
+
+
 def update_web_stack(
     aws: Callable[..., str], stack: dict, parameters: dict[str, str], key: str, version: str
 ) -> None:
@@ -143,29 +184,15 @@ def update_web_stack(
             "json",
         )
     )
-    changes = [change.get("ResourceChange", {}) for change in preview["Changes"]]
-    expected = {
-        "LogicalResourceId": "Web",
-        "ResourceType": "AWS::Lambda::Function",
-        "Action": "Modify",
-        "Replacement": "False",
-        "Scope": ["Properties"],
-    }
-    if len(changes) != 1 or any(
-        changes[0].get(field) != value for field, value in expected.items()
-    ):
-        raise RuntimeError(
-            f"CloudFormation proposed changes beyond web code. Inspect {change_set}."
-        )
-    properties = {detail["Target"].get("Name") for detail in changes[0]["Details"]}
-    if properties != {"Code"}:
+    changes = [change["ResourceChange"] for change in preview["Changes"]]
+    if not is_web_code_update(changes):
         raise RuntimeError(
             f"CloudFormation proposed changes beyond web code. Inspect {change_set}."
         )
     current = describe_stack(aws, stack_id)
     if current.get("LastUpdatedTime") != stack.get("LastUpdatedTime"):
         raise RuntimeError("The target stack changed during this run. Rerun the notebook.")
-    print("CloudFormation confirmed the existing web Lambda is the only resource changing.")
+    print("CloudFormation confirmed a code update to the existing web Lambda.")
     aws(
         "cloudformation",
         "execute-change-set",
