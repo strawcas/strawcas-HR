@@ -250,7 +250,7 @@ test('shows the public landing page even when a staff session exists', () => {
   window.history.replaceState({}, '', '/')
   render(<App />)
   expect(
-    screen.getByRole('heading', { name: 'Recruitment, simplified.' }),
+    screen.getByRole('heading', { name: 'AI screening, backed by evidence.' }),
   ).toBeTruthy()
   expect(
     screen.getByRole('link', { name: 'Sign in' }).getAttribute('href'),

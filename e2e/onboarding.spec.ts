@@ -29,8 +29,8 @@ for (const width of [360, 640, 768, 1440]) {
       '/logo.png',
     )
     for (const name of [
-      'Recruitment, simplified.',
-      'A clearer view of hiring',
+      'AI screening, backed by evidence.',
+      'AI tools for recruitment',
       'How it works',
       'See the recruitment pipeline',
       'More time for candidate conversations',
@@ -60,6 +60,34 @@ for (const width of [360, 640, 768, 1440]) {
     ).toBe(width)
   })
 }
+
+test('explains the screening evidence and current AI availability', async ({
+  page,
+}) => {
+  await page.goto('/')
+  const hero = page.getByRole('region', {
+    name: 'AI screening, backed by evidence.',
+  })
+  const assessment = hero.getByRole('figure', { name: 'Example AI assessment' })
+  await expect(assessment.getByText('Supported', { exact: true })).toBeVisible()
+  await expect(assessment.getByText(/Wrote SQL queries/)).toBeVisible()
+  await expect(assessment.getByText('Insufficient evidence')).toBeVisible()
+  await expect(hero.getByText(/disabled pending provider privacy/)).toBeVisible()
+
+  await hero.getByRole('link', { name: 'See AI features' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(/\/#features$/)
+  await expect(
+    page.getByRole('heading', { name: 'AI tools for recruitment' }),
+  ).toBeFocused()
+  for (const name of [
+    'Résumé autofill',
+    'Evidence-based screening',
+    'Agent Activity',
+  ]) {
+    await expect(page.getByRole('heading', { name })).toBeVisible()
+  }
+})
 
 test('landing motion follows the browser preference', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' })

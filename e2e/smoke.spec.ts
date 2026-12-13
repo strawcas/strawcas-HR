@@ -5,7 +5,7 @@ test('loads the public landing page and proxies the health endpoint', async ({
 }) => {
   await page.goto('/')
   await expect(
-    page.getByRole('heading', { name: 'Recruitment, simplified.' }),
+    page.getByRole('heading', { name: 'AI screening, backed by evidence.' }),
   ).toBeVisible()
   const response = await page.request.get('/api/health')
   expect(response.ok()).toBe(true)

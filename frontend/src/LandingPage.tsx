@@ -1,12 +1,12 @@
 import { useEffect } from 'react'
 import {
+  Activity,
   ArrowDown,
   ArrowRight,
-  BriefcaseBusiness,
   ChevronDown,
   CircleCheck,
   ClipboardCheck,
-  Columns3,
+  FileText,
 } from 'lucide-react'
 import { Link, useLocation } from 'react-router-dom'
 import DemoForm from './DemoForm'
@@ -16,36 +16,36 @@ import {
   DEMO_LINK,
   FAQ_ID,
   FEATURES_ID,
+  FEATURES_LINK,
   WORKFLOW_ID,
-  WORKFLOW_LINK,
 } from './publicPaths'
 
 const features = [
   {
-    title: 'Publish jobs',
+    title: 'Résumé autofill',
     description:
-      'Create an opening and share a public application link. Applications arrive in the workspace for that job.',
-    icon: BriefcaseBusiness,
+      'Pull contact details from a PDF or DOCX résumé into the application form. Review and edit the suggestions before submitting.',
+    icon: FileText,
   },
   {
-    title: 'Track applications',
+    title: 'Evidence-based screening',
     description:
-      'Organize candidates in a pipeline with stages your team can configure. See who is waiting at each step.',
-    icon: Columns3,
-  },
-  {
-    title: 'Review with context',
-    description:
-      'Open private résumés, add internal notes, and follow the history of stage changes and decisions.',
+      'With applicant consent, compare documented qualifications against each job requirement. See the résumé excerpts behind findings and where evidence is missing.',
     icon: ClipboardCheck,
+  },
+  {
+    title: 'Agent Activity',
+    description:
+      'Track which screening runs are queued, in progress, or completed. Retry eligible failures from the same view.',
+    icon: Activity,
   },
 ]
 
 const steps = [
   ['Open a role', 'Set the requirements and publish the application link.'],
   [
-    'Review applicants',
-    'Review details and résumés as applications come in. Add referrals directly when needed.',
+    'Review the evidence',
+    'Review the application and résumé. When AI screening is enabled and the applicant opts in, review the assessment alongside them.',
   ],
   [
     'Record decisions',
@@ -64,7 +64,7 @@ const questions = [
   ],
   [
     'How does AI fit into screening?',
-    'Résumé autofill and AI screening are optional and require applicant consent where available. AI processing of real applicant data is currently disabled pending provider privacy verification. Recruiters make the hiring decisions.',
+    'Applicants can opt into résumé autofill and AI screening where available. They can also submit an application manually. AI processing of real applicant data is currently disabled pending provider privacy verification. Recruiters make all hiring and rejection decisions.',
   ],
   [
     'What happens after I request a demo?',
@@ -88,18 +88,19 @@ export default function LandingPage() {
         className="border-b border-sand bg-ivory"
         aria-labelledby="landing-title"
       >
-        <div className="site-width grid items-center gap-9 pt-13 pb-14 sm:py-20 lg:grid-cols-[0.85fr_minmax(0,1.25fr)] lg:gap-12 lg:py-24">
+        <div className="site-width grid items-center gap-8 pt-10 pb-14 sm:py-20 lg:grid-cols-[0.85fr_minmax(0,1.25fr)] lg:gap-12 lg:py-24">
           <div className="landing-hero-copy">
             <h1
               id="landing-title"
               tabIndex={-1}
-              className="max-w-[12ch] text-[clamp(2.9rem,6.2vw,5.5rem)] leading-[1.04] tracking-[-0.047em]"
+              className="max-w-[15ch] text-[clamp(2.65rem,6vw,5rem)] leading-[1.04] tracking-[-0.047em]"
             >
-              Recruitment, simplified.
+              AI screening, backed by evidence.
             </h1>
-            <p className="mt-6 max-w-[37ch] text-base leading-7 text-ink sm:text-lg sm:leading-8">
-              Publish jobs, track applicants, and keep hiring decisions in your
-              team’s hands. All in one recruitment workspace.
+            <p className="mt-6 max-w-[41ch] text-base leading-7 text-ink sm:text-lg sm:leading-8">
+              Autofill applications from résumés, see which job requirements
+              candidates can document, and decide who moves forward in one
+              applicant tracking system.
             </p>
             <div className="mt-7 flex flex-wrap items-center gap-x-5 gap-y-2">
               <Link
@@ -109,23 +110,54 @@ export default function LandingPage() {
                 {DEMO_LABEL} <ArrowRight size={18} aria-hidden />
               </Link>
               <Link
-                to={WORKFLOW_LINK}
+                to={FEATURES_LINK}
                 className="site-nav-link inline-flex items-center gap-1.5"
               >
-                How it works <ArrowDown size={15} aria-hidden />
+                See AI features <ArrowDown size={15} aria-hidden />
               </Link>
             </div>
+            <p className="mt-4 max-w-[46ch] text-sm leading-6 text-taupe">
+              AI demos use sample data. AI processing for real applicants is
+              disabled pending provider privacy verification.
+            </p>
           </div>
-          <figure className="landing-hero-art min-w-0 rounded-2xl border border-sand bg-honey p-3 sm:p-5 lg:p-6">
-            <img
-              src="/previews/recruitment-overview.png"
-              width={1540}
-              height={780}
-              fetchPriority="high"
-              className="block h-auto w-full rounded-xl border border-sand bg-surface shadow-sm"
-              alt="Strawcas HR dashboard with active openings, applicant totals, and counts by stage."
-            />
-          </figure>
+          <div className="landing-hero-art min-w-0 rounded-xl border border-sand bg-honey p-3 sm:p-5 lg:p-6">
+            <figure className="overflow-hidden rounded-lg border border-sand bg-surface shadow-sm">
+              <figcaption className="flex items-center gap-3 border-b border-sand px-4 py-4 font-semibold sm:px-6">
+                <ClipboardCheck size={20} aria-hidden />
+                Example AI assessment
+              </figcaption>
+              <ul className="divide-y divide-sand">
+                <li className="px-4 py-5 sm:px-6">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="font-semibold">
+                      Experience writing SQL queries
+                    </p>
+                    <span className="rounded-md bg-forest/10 px-2 py-1 text-xs font-semibold text-forest">
+                      Supported
+                    </span>
+                  </div>
+                  <blockquote className="mt-3 border-l-2 border-gold pl-3 leading-6 text-taupe">
+                    “Wrote SQL queries for monthly sales reports.”
+                  </blockquote>
+                </li>
+                <li className="px-4 py-5 sm:px-6">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="font-semibold">
+                      Two years of reporting experience
+                    </p>
+                    <span className="rounded-md bg-ivory px-2 py-1 text-xs font-semibold text-warning">
+                      Insufficient evidence
+                    </span>
+                  </div>
+                  <p className="mt-3 leading-6 text-taupe">
+                    The résumé describes reporting work without specifying how
+                    long it lasted.
+                  </p>
+                </li>
+              </ul>
+            </figure>
+          </div>
         </div>
       </section>
 
@@ -134,7 +166,7 @@ export default function LandingPage() {
         aria-labelledby={FEATURES_ID}
       >
         <h2 className="site-heading" id={FEATURES_ID} tabIndex={-1}>
-          A clearer view of hiring
+          AI tools for recruitment
         </h2>
         <div className="mt-7 grid gap-4 md:grid-cols-3">
           {features.map(({ title, description, icon: Icon }) => (
@@ -156,23 +188,30 @@ export default function LandingPage() {
         className="border-y border-sand bg-ivory"
         aria-labelledby={WORKFLOW_ID}
       >
-        <div className="site-width site-section grid gap-7 md:grid-cols-[0.65fr_1.35fr] md:gap-12">
+        <div className="site-width site-section grid items-center gap-8 lg:grid-cols-2 lg:gap-12">
           <div>
             <h2 className="site-heading" id={WORKFLOW_ID} tabIndex={-1}>
               How it works
             </h2>
-            <p className="mt-3 max-w-[34ch] text-base leading-7">
-              One workspace from the first application to the final decision.
-            </p>
+            <ol className="mt-6 grid gap-4 sm:grid-cols-3 lg:grid-cols-1 xl:grid-cols-3">
+              {steps.map(([title, description]) => (
+                <li key={title} className="border-t-2 border-gold pt-4">
+                  <h3 className="font-semibold">{title}</h3>
+                  <p className="mt-2 leading-6 text-ink">{description}</p>
+                </li>
+              ))}
+            </ol>
           </div>
-          <ol className="grid gap-4 sm:grid-cols-3">
-            {steps.map(([title, description]) => (
-              <li key={title} className="border-t-2 border-gold pt-4">
-                <h3 className="font-semibold">{title}</h3>
-                <p className="mt-2 leading-6 text-ink">{description}</p>
-              </li>
-            ))}
-          </ol>
+          <figure className="landing-scroll-art min-w-0 rounded-xl border border-sand bg-honey p-3 sm:p-5">
+            <img
+              src="/previews/recruitment-overview.png"
+              width={1540}
+              height={780}
+              loading="lazy"
+              className="block h-auto w-full rounded-lg border border-sand bg-surface shadow-sm"
+              alt="Strawcas HR dashboard with active openings, applicant totals, and counts by stage."
+            />
+          </figure>
         </div>
       </section>
 
@@ -212,7 +251,7 @@ export default function LandingPage() {
               {[
                 'Give everyone on the hiring team the same view of candidate progress.',
                 'Find the application, résumé, notes, and decision history together.',
-                'Keep final decisions with recruiters, including when optional AI assistance is available.',
+                'Keep final hiring and rejection decisions with your recruiters.',
               ].map((benefit) => (
                 <li key={benefit} className="flex items-start gap-3">
                   <CircleCheck

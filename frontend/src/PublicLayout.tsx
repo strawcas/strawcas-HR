@@ -44,7 +44,7 @@ export default function PublicLayout() {
             className="flex w-full flex-wrap items-center gap-x-4 sm:ml-auto sm:w-auto lg:gap-x-7"
           >
             <Link className="site-nav-link" to={FEATURES_LINK}>
-              Features
+              AI features
             </Link>
             <Link className="site-nav-link" to={WORKFLOW_LINK}>
               How it works
