@@ -61,9 +61,7 @@ for (const width of [360, 640, 768, 1440]) {
   })
 }
 
-test('explains the screening evidence and current AI availability', async ({
-  page,
-}) => {
+test('presents the screening evidence and features', async ({ page }) => {
   await page.goto('/')
   const hero = page.getByRole('region', {
     name: 'AI screening, backed by evidence.',
@@ -72,7 +70,9 @@ test('explains the screening evidence and current AI availability', async ({
   await expect(assessment.getByText('Supported', { exact: true })).toBeVisible()
   await expect(assessment.getByText(/Wrote SQL queries/)).toBeVisible()
   await expect(assessment.getByText('Insufficient evidence')).toBeVisible()
-  await expect(hero.getByText(/disabled pending provider privacy/)).toBeVisible()
+  await expect(
+    page.getByText(/AI demos use sample data|pending provider privacy/i),
+  ).toHaveCount(0)
 
   await hero.getByRole('link', { name: 'See AI features' }).focus()
   await page.keyboard.press('Enter')

@@ -22,7 +22,7 @@ const privacySections = [
   {
     heading: 'Optional AI and telemetry',
     paragraphs: [
-      'When available and chosen by the applicant, résumé autofill and screening use relevant résumé information through OpenRouter and its configured model provider. AI processing of real applicant data is currently disabled pending provider privacy verification. Applicants can enter their details and apply manually. An autofill session cookie, when used, expires after 30 minutes.',
+      'When available and chosen by the applicant, résumé autofill and screening use relevant résumé information through OpenRouter and its configured model provider. Applicants can enter their details and apply manually. An autofill session cookie, when used, expires after 30 minutes.',
       'When configured, Langfuse receives operational measurements for AI requests, such as timing, model, and token usage. Strawcas HR excludes applicant contact details and résumé text from those measurements.',
     ],
   },

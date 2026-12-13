@@ -13,6 +13,7 @@ test('privacy and terms are public and get focus when opened from the site', asy
   await expect(
     page.getByRole('heading', { name: 'Demo requests' }),
   ).toBeVisible()
+  await expect(page.getByText(/pending provider privacy/i)).toHaveCount(0)
   await expect(page.locator('time[datetime="2026-12-10"]')).toHaveText(
     'December 10, 2026',
   )

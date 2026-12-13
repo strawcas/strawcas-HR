@@ -64,7 +64,7 @@ const questions = [
   ],
   [
     'How does AI fit into screening?',
-    'Applicants can opt into résumé autofill and AI screening where available. They can also submit an application manually. AI processing of real applicant data is currently disabled pending provider privacy verification. Recruiters make all hiring and rejection decisions.',
+    'Applicants can opt into résumé autofill and AI screening where available. They can also submit an application manually. Recruiters make all hiring and rejection decisions.',
   ],
   [
     'What happens after I request a demo?',
@@ -116,10 +116,6 @@ export default function LandingPage() {
                 See AI features <ArrowDown size={15} aria-hidden />
               </Link>
             </div>
-            <p className="mt-4 max-w-[46ch] text-sm leading-6 text-taupe">
-              AI demos use sample data. AI processing for real applicants is
-              disabled pending provider privacy verification.
-            </p>
           </div>
           <div className="landing-hero-art min-w-0 rounded-xl border border-sand bg-honey p-3 sm:p-5 lg:p-6">
             <figure className="overflow-hidden rounded-lg border border-sand bg-surface shadow-sm">
