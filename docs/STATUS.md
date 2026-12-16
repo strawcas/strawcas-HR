@@ -10,7 +10,7 @@ The isolated source check and frontend build passed from PowerShell with no `.en
 
 Disposable PostgreSQL passed 10 tests, including the clean install through migration `0013`, upgrade from `0009`, rollback when legacy management is ambiguous, private-table privileges, concurrent membership approvals, and screening claim recovery after lockout.
 
-The designated development database reached `0013`. The local signup page, Auth configuration, and new API routes responded. Neither designated test identity existed at preflight. The management account's Google signup, the recruiter's email code, secure email changes, and the `straworg` Monthly test subscription and join walkthrough require the interactive session.
+The designated development database reached `0013`. The local signup page, Auth configuration, and new API routes responded. The management test account completed Google signup and created an organization. The development check confirmed its verified Google identity and active management Admin membership. The test organization was named `straworg` and its Monthly subscription is active through January 15, 2027 at 16:15 UTC. The recruiter's email code, matching-account Google sign-in, secure email changes, and the join walkthrough are pending.
 
 ## Local setup
 

@@ -87,7 +87,7 @@ The disposable PostgreSQL suite passed 10 tests. It verified the clean install, 
 
 Independent review identified an evaluation checkpoint compatibility issue, a lockout boundary that could stop the worker, inconsistent management backfill criteria, and hidden callback errors for signed-in users. The implementation now upgrades local screening checkpoints, treats a refused automatic admission as a pause, uses the same management criteria throughout migration, and shows callback failures with or without a session.
 
-The designated development project reached `0013`. The preflight found neither designated account in Supabase Auth. The live Google signup, Gmail verification and secure email-change walkthrough, and activation of the Monthly fixture for `straworg` remain pending the interactive sign-in.
+The designated development project reached `0013`. The management account completed Google signup. The database confirmed a linked Google identity, the verified email, and an active management Admin membership. The test organization was named `straworg`, and an active Monthly test subscription was verified through January 15, 2027 at 16:15 UTC. The legacy workspace already holds the development seed key, so the subscription was applied to the verified test organization through the development fixture service. Matching-account Google sign-in, recruiter email verification, secure email changes, and the join walkthrough are pending.
 
 ## Dependencies and decisions for review
 
