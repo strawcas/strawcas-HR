@@ -15,6 +15,16 @@
 - Pydantic — Data validation and structured outputs
 - uv — Python package and virtual environment management
 
+## Authentication
+
+- Supabase Auth — Staff authentication, email confirmation and session management
+- Google OAuth with PKCE — Staff signup and sign-in
+- Email and password — Staff signup with a six-digit verification code and staff sign-in
+
+Supabase sends signup and secure email-change messages through the configured Hostinger SMTP sender. The signup code expires after ten minutes. FastAPI enforces verified identity, organization approval, role permissions and subscription access.
+
+Public applicants can submit applications without authentication.
+
 ## Database
 
 - PostgreSQL — Primary relational database

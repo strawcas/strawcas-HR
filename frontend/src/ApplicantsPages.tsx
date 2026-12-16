@@ -61,7 +61,13 @@ export function ApplicantTable({ rows }: { rows: Applicant[] }) {
   )
 }
 
-export function ApplicantsPage({ token }: { token: string }) {
+export function ApplicantsPage({
+  token,
+  readOnly = false,
+}: {
+  token: string
+  readOnly?: boolean
+}) {
   const [params, setParams] = useSearchParams()
   const [register, setRegister] = useState(params.has('register'))
   const navigate = useNavigate()
@@ -84,16 +90,18 @@ export function ApplicantsPage({ token }: { token: string }) {
         title="Applicants"
         description="Review applications across your recruitment workspace."
         action={
-          <button
-            className="button primary"
-            onClick={() => setRegister(!register)}
-          >
-            <Plus size={17} aria-hidden />{' '}
-            {register ? 'Hide registration' : 'Register applicant'}
-          </button>
+          !readOnly && (
+            <button
+              className="button primary"
+              onClick={() => setRegister(!register)}
+            >
+              <Plus size={17} aria-hidden />{' '}
+              {register ? 'Hide registration' : 'Register applicant'}
+            </button>
+          )
         }
       />
-      {register && (
+      {register && !readOnly && (
         <section className="panel editor">
           <h2>Register applicant</h2>
           <State
@@ -234,7 +242,13 @@ export function ApplicantsPage({ token }: { token: string }) {
   )
 }
 
-export function ApplicantPage({ token }: { token: string }) {
+export function ApplicantPage({
+  token,
+  readOnly = false,
+}: {
+  token: string
+  readOnly?: boolean
+}) {
   const { applicationId } = useParams()
   const path = `/applications/${applicationId}`
   const result = useResource<ApplicationDetail>(path, token)
@@ -277,7 +291,7 @@ export function ApplicantPage({ token }: { token: string }) {
       <div className="two-column">
         <section className="panel">
           <h2>Applicant details</h2>
-          {editing ? (
+          {editing && !readOnly ? (
             <Form
               action={async (data) => {
                 await mutate(path, 'PUT', Object.fromEntries(data), token)
@@ -318,9 +332,11 @@ export function ApplicantPage({ token }: { token: string }) {
               {app.additional_info && (
                 <p className="prose-text">{app.additional_info}</p>
               )}
-              <button className="button" onClick={() => setEditing(true)}>
-                Edit details
-              </button>
+              {!readOnly && (
+                <button className="button" onClick={() => setEditing(true)}>
+                  Edit details
+                </button>
+              )}
             </>
           )}
         </section>
@@ -334,42 +350,46 @@ export function ApplicantPage({ token }: { token: string }) {
             <p className="muted">No résumé attached.</p>
           )}
           {error && <State error={error} />}
-          <Form
-            success="Résumé saved."
-            action={async (data) => {
-              await mutate(`${path}/resume`, 'PUT', data, token)
-              result.reload()
-            }}
-          >
-            <ResumeField required />
-            <button className="button">
-              {app.has_resume ? 'Replace résumé' : 'Upload résumé'}
-            </button>
-          </Form>
+          {!readOnly && (
+            <Form
+              success="Résumé saved."
+              action={async (data) => {
+                await mutate(`${path}/resume`, 'PUT', data, token)
+                result.reload()
+              }}
+            >
+              <ResumeField required />
+              <button className="button">
+                {app.has_resume ? 'Replace résumé' : 'Upload résumé'}
+              </button>
+            </Form>
+          )}
         </section>
       </div>
       <div className="two-column">
         <section className="panel">
           <h2>Recruitment notes</h2>
-          <Form
-            key={noteKey}
-            action={async (data) => {
-              await mutate(
-                `${path}/notes`,
-                'POST',
-                Object.fromEntries(data),
-                token,
-              )
-              result.reload()
-              setNoteKey((value) => value + 1)
-            }}
-          >
-            <label>
-              Internal note
-              <textarea name="text" required maxLength={8000} rows={3} />
-            </label>
-            <button className="button primary">Add note</button>
-          </Form>
+          {!readOnly && (
+            <Form
+              key={noteKey}
+              action={async (data) => {
+                await mutate(
+                  `${path}/notes`,
+                  'POST',
+                  Object.fromEntries(data),
+                  token,
+                )
+                result.reload()
+                setNoteKey((value) => value + 1)
+              }}
+            >
+              <label>
+                Internal note
+                <textarea name="text" required maxLength={8000} rows={3} />
+              </label>
+              <button className="button primary">Add note</button>
+            </Form>
+          )}
           {app.notes.length ? (
             <ul className="history">
               {app.notes.map((note) => (
@@ -394,6 +414,7 @@ export function ApplicantPage({ token }: { token: string }) {
         id={app.id}
         token={token}
         hasResume={app.has_resume}
+        readOnly={readOnly}
       />
     </>
   )

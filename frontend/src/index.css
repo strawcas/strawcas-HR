@@ -392,3 +392,45 @@
     @apply rounded-lg bg-ivory p-3 text-xs leading-5;
   }
 }
+.account-onboarding {
+  max-width: 64rem;
+  margin: auto;
+  padding: clamp(1rem, 4vw, 3rem);
+}
+
+.account-onboarding > header {
+  justify-content: space-between;
+}
+
+.account-onboarding main > * + *,
+.member-controls > * + * {
+  margin-block-start: 1rem;
+}
+
+.settings-tabs {
+  margin-block-end: 1rem;
+}
+
+.settings-tabs [aria-current='page'] {
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.subscription-plans {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
+  gap: 1rem;
+  margin-block: 1rem;
+}
+
+.renewal-reminder {
+  margin-block-end: 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid currentColor;
+  border-radius: 0.5rem;
+}
+
+.renewal-reminder a {
+  text-decoration: underline;
+}

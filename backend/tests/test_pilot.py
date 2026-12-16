@@ -4,7 +4,7 @@ from backend.application_models import Application, Document
 from backend.audit import Audit
 from backend.config import Settings
 from backend.documents import retry_cleanup
-from backend.offline import ADMIN, RECRUITER, OfflineAuth
+from backend.offline import ADMIN, RECRUITER
 from backend.seed import populate, setup
 from backend.staff_models import Membership, Organization
 from pilot_helpers import CONTACT, JOB, OUTSIDER, A, R, docx, headers, make_job, pdf, register
@@ -15,27 +15,36 @@ from sqlalchemy.orm import Session
 from backend import dashboard, forms, jobs
 
 
-def test_invitation_retry_roles_and_scoping(pilot):
-    client, auth, _ = pilot
+def test_join_approval_roles_and_scoping(pilot):
+    client, _, _ = pilot
     assert client.get("/api/me").status_code == 401
     assert client.get("/api/me", headers={"Authorization": "Bearer x"}).status_code == 401
     guest = headers("new@example.com")
-    assert client.get("/api/me", headers=guest).status_code == 403
-    assert client.get("/api/settings/staff", headers=R).status_code == 403
+    assert client.get("/api/me", headers=guest).json()["member"] is None
+    assert client.get("/api/settings/staff", headers=R).status_code == 200
     assert (
         client.patch(
             "/api/settings/organization", headers=A, json={"name": "Studio HR"}
         ).status_code
         == 200
     )
-    payload = {"email": "new@example.com", "role": "recruiter"}
-    auth.fail = True
-    assert client.post("/api/settings/staff", headers=A, json=payload).status_code == 503
-    auth.fail = False
-    created = client.post("/api/settings/staff", headers=A, json=payload).json()
-    assert client.post("/api/settings/staff", headers=A, json=payload).json() == created
-    assert len(auth.invited) == 1
-    assert client.get("/api/me", headers=guest).json()["member"]["role"] == "recruiter"
+    assert (
+        client.patch("/api/me/profile", headers=guest, json={"name": "New Recruiter"}).status_code
+        == 200
+    )
+    code = client.post("/api/settings/join-codes", headers=A).json()["code"]
+    payload = {"code": code}
+    pending = client.post("/api/join-requests", headers=guest, json=payload).json()
+    assert client.post("/api/join-requests", headers=guest, json=payload).json() == pending
+    assert client.get("/api/settings/staff", headers=guest).status_code == 403
+    assert (
+        client.get("/api/settings/join-requests", headers=A).json()[0]["email"] == "new@example.com"
+    )
+    approval = f"/api/settings/join-requests/{pending['id']}/approved"
+    assert client.post(approval, headers=A).status_code == 204
+    assert client.post(approval, headers=A).status_code == 204
+    created = client.get("/api/me", headers=guest).json()["member"]
+    assert created["role"] is None
     assert (
         client.patch(
             f"/api/settings/staff/{created['id']}", headers=OUTSIDER, json={"role": "admin"}
@@ -50,22 +59,22 @@ def test_invitation_retry_roles_and_scoping(pilot):
     )
     assert client.get("/api/me", headers=guest).json()["member"]["role"] == "admin"
     assert client.delete(f"/api/settings/staff/{created['id']}", headers=A).status_code == 200
-    assert client.get("/api/me", headers=guest).status_code == 403
+    assert client.get("/api/me", headers=guest).json()["member"] is None
     admin = client.get("/api/me", headers=A).json()["member"]["id"]
-    assert client.delete(f"/api/settings/staff/{admin}", headers=A).status_code == 409
+    assert client.delete(f"/api/settings/staff/{admin}", headers=A).status_code == 403
     assert (
         client.patch(
             f"/api/settings/staff/{admin}", headers=A, json={"role": "recruiter"}
         ).status_code
-        == 409
+        == 403
     )
     assert {
         event["action"] for event in client.get("/api/settings/activity", headers=A).json()
     } >= {
-        "staff.invited",
+        "staff.join_code_created",
         "staff.role_changed",
-        "staff.revoked",
-        "staff.accepted",
+        "staff.removed",
+        "staff.join_approved",
         "organization.updated",
     }
 
@@ -343,12 +352,12 @@ def test_setup_and_repeatable_seed(pilot):
     client, _, _ = pilot
     with client.app.state.session_factory() as db:
         settings = Settings.isolated()
-        settings.dev_supabase_project_ref = "another-test"
-        auth = OfflineAuth()
-        pending = setup(db, settings, auth, "first-admin@example.com")
-        assert setup(db, settings, auth, "different@example.com").id == pending.id
-        assert db.scalar(select(func.count()).select_from(Organization)) == 3
-        assert db.scalar(select(func.count()).select_from(Membership)) == 4
+        settings.dev_supabase_project_ref = "pilot-test"
+        settings.dev_organization_name = "Studio People"
+        manager = setup(db, settings, ADMIN)
+        assert setup(db, settings, ADMIN).id == manager.id
+        assert db.scalar(select(func.count()).select_from(Organization)) == 2
+        assert db.scalar(select(func.count()).select_from(Membership)) == 3
         populate(db, "pilot-test")
         count = db.scalar(select(func.count()).select_from(Audit))
         populate(db, "pilot-test")

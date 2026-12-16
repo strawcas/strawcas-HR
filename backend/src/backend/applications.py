@@ -7,12 +7,12 @@ from sqlalchemy.orm import Session
 
 from backend.application_models import Application, Note, Source
 from backend.audit import record
-from backend.db import utcnow
 from backend.documents import cleanup_document, current_document, publish_document, upload_pending
 from backend.errors import Problem, conflict, missing
 from backend.intake_ai import IntakeAI, consume_receipt
 from backend.job_models import Job, Publication, Stage, StageKind
-from backend.jobs import get_job, is_open
+from backend.jobs import check_public_access, get_job
+from backend.recruitment_access import job_scope, require_recruitment
 from backend.resumes import Resume
 from backend.staff_models import Membership
 from backend.storage import Storage
@@ -30,13 +30,13 @@ class Intake:
     source: Source
 
 
-def get_application(db: Session, org: str, application_id: str) -> Application:
+def get_application(db: Session, actor: str | Membership, application_id: str) -> Application:
     row = db.scalar(
         select(Application)
         .join(Job)
         .where(
             Application.id == application_id,
-            Job.organization_id == org,
+            job_scope(actor),
         )
     )
     if row is None:
@@ -46,7 +46,7 @@ def get_application(db: Session, org: str, application_id: str) -> Application:
 
 def listing(
     db: Session,
-    org: str,
+    actor: str | Membership,
     search: str = "",
     job_id: str | None = None,
     stage_id: str | None = None,
@@ -62,7 +62,7 @@ def listing(
         .join(Job)
         .join(Stage, Application.stage_id == Stage.id)
         .where(
-            Job.organization_id == org,
+            job_scope(actor),
         )
     )
     if search:
@@ -89,10 +89,10 @@ def listing(
     return list(db.scalars(query.order_by(Application.created_at.desc(), Application.id.desc())))
 
 
-def eligible(job: Job, actor: Membership | None) -> None:
-    if actor is None and not is_open(job, utcnow()):
-        raise missing()
-    if actor is not None and job.status == Publication.DRAFT:
+def eligible(db: Session, job: Job, actor: Membership | None) -> None:
+    if actor is None:
+        check_public_access(db, job)
+    elif job.status == Publication.DRAFT:
         raise conflict("Publish the job before registering applicants.")
 
 
@@ -118,14 +118,16 @@ def register(
     actor: Membership | None = None,
     ai: IntakeAI = MANUAL_INTAKE,
 ) -> Application | None:
-    eligible(job, actor)
+    eligible(db, job, actor)
     org, job_id = job.organization_id, job.id
     doc = upload_pending(db, storage, job_id, resume) if resume else None
     doc_id = doc.id if doc else None
     try:
-        job = get_job(db, org, job_id, lock=True)
+        if actor is not None:
+            require_recruitment(db, actor, write=True, fresh=True)
+        job = get_job(db, actor if actor is not None else org, job_id, lock=True)
         db.refresh(job)
-        eligible(job, actor)
+        eligible(db, job, actor)
         if duplicate(db, job_id, intake.email):
             raise conflict(DUPLICATE)
         applied = db.scalars(
@@ -185,7 +187,7 @@ def update_contact(
     values: dict[str, object],
 ) -> Application:
     org, job_id, row_id = actor.organization_id, row.job_id, row.id
-    get_job(db, org, job_id, lock=True)
+    get_job(db, actor, job_id, lock=True)
     db.refresh(row)
     for key, value in values.items():
         setattr(row, key, value)
@@ -219,7 +221,8 @@ def replace_resume(
     doc = upload_pending(db, storage, row.job_id, resume)
     doc_id = doc.id
     try:
-        get_job(db, actor.organization_id, row.job_id, lock=True)
+        require_recruitment(db, actor, write=True, fresh=True)
+        get_job(db, actor, row.job_id, lock=True)
         old = current_document(db, row.id)
         if old:
             old.state = "cleanup"
@@ -228,9 +231,11 @@ def replace_resume(
             db, actor.organization_id, actor.id, "application.resume_updated", "application", row.id
         )
         db.commit()
-    except (Problem, SQLAlchemyError):
+    except (Problem, SQLAlchemyError) as error:
         db.rollback()
         cleanup_document(db, storage, doc_id)
+        if isinstance(error, Problem):
+            raise
         raise Problem(503, "The résumé update could not be saved.") from None
     if old:
         cleanup_document(db, storage, old.id)

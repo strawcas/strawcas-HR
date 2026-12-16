@@ -61,29 +61,33 @@ def test_verified_identity(provider):
     assert publishable("x.eyJyb2xlIjoic2VydmljZV9yb2xlIn0.y") == ""
 
 
-def test_reconcile_invitation_without_sending_again(provider):
+def test_auth_signup_resend_and_verify_use_publishable_key(provider):
     settings, replies, seen = provider
     auth = SupabaseAuth(settings)
-    email, nonce = "staff@example.com", "secret-invite-id"
-    user = {"email": email, "id": "provider-id", "user_metadata": {"strawcas_invitation": nonce}}
+    email = "staff@example.com"
     replies.extend(
         [
-            (200, {"users": []}),
-            (200, user),
-            (200, {"users": [user]}),
-            (200, {"users": [{**user, "user_metadata": {}}]}),
-            (200, {"users": []}),
+            (200, {}),
+            (200, {}),
+            (200, {"access_token": "access", "refresh_token": "refresh"}),
+            (403, {"error_code": "otp_expired"}),
+            (429, {}),
             (500, {}),
         ]
     )
-    assert auth.invite(email, nonce) == "provider-id"
-    assert auth.invite(email, nonce) == "provider-id"
-    assert [call.method for call in seen] == ["GET", "POST", "GET"]
-    assert json.loads(seen[1].content)["data"]["strawcas_invitation"] == nonce
-    assert seen[1].url.params["redirect_to"].endswith("/accept-invite")
-    for status in (409, 503):
+    auth.signup(email, "synthetic-password")
+    auth.resend(email)
+    assert auth.verify(email, "012345").access_token == "access"
+    assert [call.url.path for call in seen] == [
+        "/auth/v1/signup",
+        "/auth/v1/resend",
+        "/auth/v1/verify",
+    ]
+    assert all(call.headers["apikey"] == "sb_publishable_test" for call in seen)
+    assert json.loads(seen[2].content) == {"email": email, "token": "012345", "type": "signup"}
+    for status in (422, 429, 503):
         with pytest.raises(Problem) as error:
-            auth.invite(email, nonce)
+            auth.verify(email, "012345")
         assert error.value.status == status
 
 

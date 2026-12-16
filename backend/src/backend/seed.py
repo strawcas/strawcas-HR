@@ -1,69 +1,70 @@
+from datetime import timedelta
+
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from backend.application_models import Application, Note, Source
 from backend.audit import record
 from backend.config import Settings
+from backend.db import utcnow
 from backend.errors import Problem
 from backend.job_models import Job, Publication
 from backend.jobs import new_job, stages
-from backend.staff import invite, organization
-from backend.staff_models import Membership, Organization, Role
-from backend.supabase_auth import Auth
+from backend.screening_pause import resume_queue
+from backend.staff_models import Membership, Organization
+from backend.subscriptions import GRACE, Plan
 
 
-def setup(db: Session, settings: Settings, auth: Auth, email: str) -> Membership:
+def setup(db: Session, settings: Settings, email: str, *, renew: bool = False) -> Membership:
     key = settings.dev_supabase_project_ref
-    org = db.scalar(select(Organization).where(Organization.setup_key == key))
-    if org is None:
-        org = Organization(name=settings.dev_organization_name, setup_key=key)
-        db.add(org)
-        try:
-            db.commit()
-        except IntegrityError:
-            db.rollback()
-            org = db.scalars(select(Organization).where(Organization.setup_key == key)).one()
-    organization(db, org.id, lock=True)
-    existing = db.scalar(
-        select(Membership)
+    candidates = db.execute(
+        select(Organization, Membership)
+        .join(Membership, Organization.management_id == Membership.id)
         .where(
-            Membership.organization_id == org.id,
-            Membership.role == Role.ADMIN,
+            Organization.name == settings.dev_organization_name,
+            Membership.email == email,
+            Membership.user_id.is_not(None),
             Membership.state == "active",
         )
-        .limit(1)
-    )
-    if existing:
-        return existing
-    pending = db.scalar(
-        select(Membership)
-        .where(
-            Membership.organization_id == org.id,
-            Membership.role == Role.ADMIN,
-            Membership.state == "invited",
+        .with_for_update(of=Organization)
+    ).all()
+    if len(candidates) != 1:
+        raise Problem(
+            409,
+            "Create or rename the designated test organization with the verified test admin first.",
         )
-        .order_by(Membership.id)
-        .limit(1)
-    )
-    return invite(db, auth, org.id, pending.email if pending else email, Role.ADMIN, None)
+    org, manager = candidates[0]
+    if (
+        org.setup_key not in (None, key)
+        or db.scalar(
+            select(Organization.id).where(Organization.setup_key == key, Organization.id != org.id)
+        )
+        is not None
+    ):
+        raise Problem(409, "The development fixture points to a different organization.")
+    org.setup_key = key
+    if org.subscription_expires_at is None or renew:
+        renew_monthly(db, org)
+    db.commit()
+    return manager
+
+
+def renew_monthly(db: Session, org: Organization) -> None:
+    now = utcnow()
+    expires = org.subscription_expires_at
+    if expires is not None and expires + GRACE < now:
+        resume_queue(db, org.id, expires + GRACE, now)
+    org.subscription_plan = Plan.MONTHLY
+    org.subscription_expires_at = max(now, expires or now) + timedelta(days=30)
 
 
 def populate(db: Session, key: str) -> None:
     org = db.scalar(select(Organization).where(Organization.setup_key == key).with_for_update())
     if org is None:
         raise Problem(409, "Run setup before seeding sample recruitment records.")
-    actor = db.scalar(
-        select(Membership)
-        .where(
-            Membership.organization_id == org.id,
-            Membership.role == Role.ADMIN,
-            Membership.state == "active",
-        )
-        .limit(1)
-    )
-    if actor is None:
-        raise Problem(409, "Accept the first admin invitation before running seed.")
+    actor = db.get(Membership, org.management_id) if org.management_id else None
+    if actor is None or actor.state != "active":
+        raise Problem(409, "The synthetic organization requires an active management account.")
     for slug, title, status in (
         ("coordinator", "Recruitment Coordinator", Publication.PUBLISHED),
         ("designer", "Product Designer", Publication.CLOSED),
@@ -76,6 +77,7 @@ def populate(db: Session, key: str) -> None:
             org.id,
             {
                 "seed_key": job_key,
+                "creator_id": actor.id,
                 "title": title,
                 "department": "People & Operations",
                 "location": "Manila · Hybrid",

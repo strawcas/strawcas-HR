@@ -24,7 +24,7 @@ from backend.applications import (
     replace_resume,
     update_contact,
 )
-from backend.dependencies import Db, Staff
+from backend.dependencies import Db, Recruitment, RecruitmentWriter
 from backend.documents import current_document, object_key
 from backend.errors import Problem, missing
 from backend.forms import bounded_form, resume_field, safe_validation
@@ -148,8 +148,10 @@ async def submit(
 
 
 @router.post("/jobs/{job_id}/applications", status_code=201, response_model=ApplicationView)
-async def manual(job_id: str, request: Request, db: Db, actor: Staff, storage: StorageClient):
-    job = await run_in_threadpool(get_job, db, actor.organization_id, job_id)
+async def manual(
+    job_id: str, request: Request, db: Db, actor: RecruitmentWriter, storage: StorageClient
+):
+    job = await run_in_threadpool(get_job, db, actor, job_id)
     form = await bounded_form(request)
     try:
         try:
@@ -170,7 +172,7 @@ async def manual(job_id: str, request: Request, db: Db, actor: Staff, storage: S
 @router.get("/applications", response_model=list[ListApplication])
 def applications(
     db: Db,
-    actor: Staff,
+    actor: Recruitment,
     search: str = "",
     job_id: str | None = None,
     stage_id: str | None = None,
@@ -183,7 +185,7 @@ def applications(
 ):
     rows = listing(
         db,
-        actor.organization_id,
+        actor,
         search,
         job_id,
         stage_id,
@@ -207,28 +209,24 @@ def applications(
 
 
 @router.get("/applications/{application_id}", response_model=ApplicationDetail)
-def application(application_id: str, db: Db, actor: Staff):
-    return details(
-        db, actor.organization_id, get_application(db, actor.organization_id, application_id)
-    )
+def application(application_id: str, db: Db, actor: Recruitment):
+    return details(db, actor.organization_id, get_application(db, actor, application_id))
 
 
 @router.put("/applications/{application_id}", response_model=ApplicationDetail)
-def edit(application_id: str, payload: Contact, db: Db, actor: Staff):
-    row = get_application(db, actor.organization_id, application_id)
+def edit(application_id: str, payload: Contact, db: Db, actor: RecruitmentWriter):
+    row = get_application(db, actor, application_id)
     return details(db, actor.organization_id, update_contact(db, actor, row, payload.values()))
 
 
 @router.post("/applications/{application_id}/notes", status_code=201, response_model=NoteView)
-def note(application_id: str, payload: NoteInput, db: Db, actor: Staff):
-    return add_note(
-        db, actor, get_application(db, actor.organization_id, application_id), payload.text
-    )
+def note(application_id: str, payload: NoteInput, db: Db, actor: RecruitmentWriter):
+    return add_note(db, actor, get_application(db, actor, application_id), payload.text)
 
 
 @router.get("/applications/{application_id}/resume")
-def download(application_id: str, db: Db, actor: Staff, storage: StorageClient) -> Response:
-    row = get_application(db, actor.organization_id, application_id)
+def download(application_id: str, db: Db, actor: Recruitment, storage: StorageClient) -> Response:
+    row = get_application(db, actor, application_id)
     doc = current_document(db, row.id)
     if doc is None:
         raise missing()
@@ -245,9 +243,9 @@ def download(application_id: str, db: Db, actor: Staff, storage: StorageClient) 
 
 @router.put("/applications/{application_id}/resume", status_code=204)
 async def upload(
-    application_id: str, request: Request, db: Db, actor: Staff, storage: StorageClient
+    application_id: str, request: Request, db: Db, actor: RecruitmentWriter, storage: StorageClient
 ):
-    row = await run_in_threadpool(get_application, db, actor.organization_id, application_id)
+    row = await run_in_threadpool(get_application, db, actor, application_id)
     form = await bounded_form(request)
     try:
         resume = await resume_field(form, True)

@@ -16,16 +16,17 @@ from backend.demo_models import Confirmation, DemoRequest
 from backend.documents import object_key
 from backend.errors import Problem
 from backend.intake_ai import NOTICE
-from backend.job_models import Job, Publication, Stage, StageKind
-from backend.jobs import new_job
-from backend.offline import RECRUITER, OfflineAuth, OfflineStorage, demo_staff
+from backend.job_models import Job
+from backend.offline import ADMIN, OTHER, RECRUITER, OfflineAuth, OfflineStorage, staff_id
 from backend.openrouter import RateLimited
 from backend.reset_db import reset_contents
 from backend.screening_models import ScreeningRun, Status
 from backend.screening_worker import Worker, claim_one
-from backend.staff_models import Membership
+from backend.seed import renew_monthly
+from backend.staff_models import Organization
+from backend.subscriptions import GRACE
 from fastapi.testclient import TestClient
-from pilot_helpers import CONTACT, JOB, A, R, make_job, pdf, register
+from pilot_helpers import CONTACT, JOB, OUTSIDER, A, R, headers, make_job, pdf, register
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import DBAPIError, IntegrityError, ProgrammingError
 from sqlalchemy.orm import Session
@@ -40,64 +41,129 @@ def pg_app(postgres_url):
     command.upgrade(config, "head")
     engine = engine_for(postgres_url)
     with engine.connect() as connection:
-        assert connection.scalar(text("select version_num from alembic_version")) == "0009"
+        assert connection.scalar(text("select version_num from alembic_version")) == "0013"
     command.downgrade(config, "base")
     command.upgrade(config, "0005")
-    with Session(engine) as db:
-        demo_staff(db)
-        org = db.scalars(
-            select(Membership.organization_id).where(Membership.email == RECRUITER)
-        ).one()
-        job = new_job(db, org, dict[str, object](JOB))
-        job.status = Publication.PUBLISHED
-        stage = db.scalars(
-            select(Stage.id).where(Stage.job_id == job.id, Stage.kind == StageKind.APPLIED)
-        ).one()
+    with engine.begin() as db:
+        db.execute(
+            text("""
+            INSERT INTO organizations (id, name) VALUES ('pilot-primary', 'Studio People'), ('pilot-secondary', 'Separate Studio')
+        """)
+        )
+        for email, org, role in (
+            (ADMIN, "pilot-primary", "admin"),
+            (RECRUITER, "pilot-primary", "recruiter"),
+            (OTHER, "pilot-secondary", "admin"),
+        ):
+            db.execute(
+                text("""
+                INSERT INTO memberships (id, organization_id, email, role, state, user_id)
+                VALUES (:email, :org, :email, :role, 'active', :user_id)
+            """),
+                {"email": email, "org": org, "role": role, "user_id": staff_id(email)},
+            )
+        db.execute(
+            text("""
+            INSERT INTO jobs (id, organization_id, public_id, title, department, location, employment_type,
+                description, responsibilities, qualifications, status, created_at)
+            VALUES ('legacy-job', 'pilot-primary', 'legacy-public', :title, :department, :location,
+                :employment_type, :description, :responsibilities, :qualifications, 'published', now())
+        """),
+            JOB,
+        )
+        db.execute(
+            text("""
+            INSERT INTO stages (id, job_id, label, kind, position, archived, is_default)
+            VALUES ('legacy-stage', 'legacy-job', 'Applied', 'applied', 0, false, true)
+        """)
+        )
+        db.execute(
+            text("""
+            INSERT INTO audit_events (id, organization_id, actor_id, action, entity_type, entity_id, details, created_at)
+            VALUES ('legacy-job-audit', 'pilot-primary', :email, 'job.created', 'job', 'legacy-job', '{}', now())
+        """),
+            {"email": RECRUITER},
+        )
         db.execute(
             text("""
             INSERT INTO applications (id, job_id, stage_id, stage_revision, name, email, phone, additional_info, source, created_at)
             VALUES (:id, :job, :stage, 0, 'Legacy Applicant', 'legacy@example.com', '5550100', '', 'Referral', now())
         """),
-            {"id": LEGACY_APPLICANT, "job": job.id, "stage": stage},
+            {"id": LEGACY_APPLICANT, "job": "legacy-job", "stage": "legacy-stage"},
         )
         db.execute(
             text("""
             INSERT INTO documents (id, job_id, application_id, kind, state, created_at)
             VALUES ('legacy-pilot-resume', :job, :id, 'pdf', 'current', now())
         """),
-            {"id": LEGACY_APPLICANT, "job": job.id},
+            {"id": LEGACY_APPLICANT, "job": "legacy-job"},
         )
-        db.commit()
     command.upgrade(config, "0008")
-    with Session(engine) as db:
-        application = db.get_one(Application, LEGACY_APPLICANT)
-        job = db.get_one(Job, application.job_id)
-        run = ScreeningRun(
-            application_id=application.id,
-            organization_id=job.organization_id,
-            job_id=job.id,
-            request_key="migration-verification",
-            status=Status.COMPLETED,
-            input_versions={},
-            configuration={},
+    run_id = "legacy-screening"
+    with engine.begin() as db:
+        db.execute(
+            text("""
+            INSERT INTO screening_runs (id, application_id, job_id, organization_id, request_key, status,
+                input_versions, configuration, created_at, available_at, attempts, active_ms, model_calls,
+                tool_calls, reserved_tokens)
+            VALUES (:id, :application, 'legacy-job', 'pilot-primary', 'migration-verification',
+                'completed', '{}', '{}', now(), now(), '[]', 0, 0, 0, 0)
+        """),
+            {"id": run_id, "application": LEGACY_APPLICANT},
         )
-        db.add(run)
-        db.flush()
-        run_id = run.id
         db.execute(text("create role anon nologin"))
         db.execute(text("create role authenticated nologin"))
         db.execute(text("alter default privileges grant all on tables to anon, authenticated"))
-        db.commit()
+    command.upgrade(config, "0009")
+    with engine.begin() as db:
+        db.execute(
+            text("""
+            INSERT INTO memberships (id, organization_id, email, role, state, user_id)
+            VALUES ('ambiguous-admin', 'pilot-secondary', 'ambiguous@example.com', 'admin', 'active', 'ambiguous')
+        """)
+        )
+    with pytest.raises(RuntimeError, match="Identify the management membership"):
+        command.upgrade(config, "head")
+    with engine.begin() as db:
+        assert db.scalar(text("SELECT version_num FROM alembic_version")) == "0009"
+        db.execute(text("DELETE FROM memberships WHERE id = 'ambiguous-admin'"))
     command.upgrade(config, "head")
     with Session(engine) as db:
         assert db.get_one(Application, LEGACY_APPLICANT).name == "Legacy Applicant"
+        assert db.get_one(Job, "legacy-job").creator_id == RECRUITER
         run = db.get_one(ScreeningRun, run_id)
         assert run.status == Status.COMPLETED and run.application_id == LEGACY_APPLICANT
         db.delete(run)
+        db.execute(
+            text("""
+            UPDATE organizations SET subscription_plan = 'monthly', subscription_expires_at = now() + interval '1 year'
+        """)
+        )
         db.execute(text("alter default privileges revoke all on tables from anon, authenticated"))
         db.commit()
     with engine.connect() as connection:
         assert connection.scalar(text("select count(*) from memberships")) == 3
+        for table in (
+            "staff_profiles",
+            "organization_join_codes",
+            "organization_join_requests",
+            "viewer_recruiters",
+            "subscription_lockouts",
+        ):
+            assert connection.scalar(
+                text("""
+                SELECT relrowsecurity FROM pg_class
+                WHERE relnamespace = 'public'::regnamespace AND relname = :table
+            """),
+                {"table": table},
+            )
+            for role in ("anon", "authenticated"):
+                assert not connection.scalar(
+                    text("""
+                    SELECT has_table_privilege(:role, :table, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE')
+                """),
+                    {"role": role, "table": table},
+                )
         assert connection.scalar(
             text("select relrowsecurity from pg_class where relname='applications'")
         )
@@ -130,6 +196,55 @@ def together(*actions):
     with ThreadPoolExecutor(max_workers=len(actions)) as pool:
         futures = [pool.submit(run, action) for action in actions]
         return [future.result(timeout=20) for future in futures]
+
+
+@pytest.mark.postgres
+def test_join_approvals_are_atomic_for_seats_and_affiliation(pg_app):
+    with TestClient(pg_app) as client:
+        manager = headers("seat-owner@example.com")
+        one = client.post("/api/organizations", headers=manager, json={"name": "Seat limits"})
+        assert one.status_code == 201
+        shared = client.post("/api/settings/join-codes", headers=manager).json()["code"]
+        foreign = client.post("/api/settings/join-codes", headers=OUTSIDER).json()["code"]
+
+        def submit(guest, code):
+            assert (
+                client.patch(
+                    "/api/me/profile", headers=guest, json={"name": "Test Staff"}
+                ).status_code
+                == 200
+            )
+            result = client.post("/api/join-requests", headers=guest, json={"code": code})
+            assert result.status_code == 201
+            return result.json()["id"]
+
+        def approve(admin, request_id):
+            return client.post(
+                f"/api/settings/join-requests/{request_id}/approved", headers=admin
+            ).status_code
+
+        for index in range(9):
+            assert approve(manager, submit(headers(f"seat-{index}@example.com"), shared)) == 204
+        a = submit(headers("seat-a@example.com"), shared)
+        b = submit(headers("seat-b@example.com"), shared)
+        assert sorted(together(lambda: approve(manager, a), lambda: approve(manager, b))) == [
+            204,
+            409,
+        ]
+        assert len(client.get("/api/settings/staff", headers=manager).json()) == 11
+
+        guest = headers("affiliation-race@example.com")
+        pending = submit(guest, foreign)
+        result = together(
+            lambda: approve(OUTSIDER, pending),
+            lambda: (
+                client.post(
+                    "/api/organizations", headers=guest, json={"name": "Affiliation race"}
+                ).status_code
+            ),
+        )
+        assert sorted(result) in ([201, 409], [204, 409])
+        assert client.get("/api/me", headers=guest).json()["member"] is not None
 
 
 @pytest.mark.postgres
@@ -173,7 +288,7 @@ def test_development_reset_previews_and_clears_only_app_data(pg_app, postgres_ur
             for table in counts:
                 assert db.scalar(text(f"SELECT count(*) FROM public.{table}")) == 0
             assert db.scalar(text("SELECT count(*) FROM public.memberships")) == staff_count
-            assert db.scalar(text("SELECT version_num FROM public.alembic_version")) == "0009"
+            assert db.scalar(text("SELECT version_num FROM public.alembic_version")) == "0013"
             saved = json.loads(manifest.read_text(encoding="utf-8"))
             assert saved["bucket"] == "pilot-resumes"
             assert "resumes/legacy-pilot-resume" in saved["object_keys"]
@@ -329,6 +444,13 @@ def test_screening_admission_and_lease_claim(pg_app):
             old = db.get(ScreeningRun, initial.id)
             assert old is not None
             old.lease_until = utcnow() - timedelta(seconds=1)
+            db.get_one(Organization, initial.organization_id).subscription_expires_at = (
+                utcnow() - GRACE
+            )
+        assert together(claim, claim) == [None, None]
+        assert client.get(path, headers=R).status_code == 403
+        with factory.begin() as db:
+            renew_monthly(db, db.get_one(Organization, initial.organization_id))
 
         worker = Worker(factory, pg_app.state.openrouter, pg_app.state.storage, lambda _: None)
 
@@ -475,7 +597,13 @@ def test_archive_reopen_and_final_admin(pg_app):
             ),
             lambda: client.delete(f"/api/settings/staff/{admin_id}", headers=A).status_code,
         )
-        assert sorted(results) == [200, 409]
+        assert results == [403, 403]
+        assert (
+            client.patch(
+                f"/api/settings/staff/{recruiter}", headers=A, json={"role": "recruiter"}
+            ).status_code
+            == 200
+        )
 
 
 @pytest.mark.postgres

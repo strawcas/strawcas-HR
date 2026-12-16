@@ -12,7 +12,7 @@ from typing import TypedDict
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
-from sqlalchemy import inspect, select
+from sqlalchemy import inspect, select, update
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import sessionmaker
 
@@ -30,10 +30,10 @@ from backend.eval_fixtures import EvalCase, make_resume
 from backend.extraction import Extraction, digits, extract, normalized
 from backend.extraction_models import ResumeQualifications
 from backend.intake_ai import NOTICE, IntakeAI
-from backend.job_models import Publication
+from backend.job_models import Job, Publication
 from backend.jobs import new_job
 from backend.maintenance import development_target
-from backend.offline import OfflineStorage
+from backend.offline import OfflineStorage, active_fixture_organization
 from backend.openrouter import ROOT, CreditsUnavailable, OpenRouter, RateLimited
 from backend.resume_text import extract_text
 from backend.resumes import Resume
@@ -294,6 +294,7 @@ def eval_case(
                 db,
                 staff.organization_id,
                 dict(
+                    creator_id=staff.id,
                     title=case.id,
                     department="Synthetic",
                     location="Local",
@@ -674,6 +675,26 @@ def run() -> None:
         evaluate(settings, args, folder, manifest, cases)
 
 
+def prepare_evaluation_database(engine: Engine) -> None:
+    Base.metadata.create_all(engine)
+    # Older evaluation checkpoints keep their own SQLite file.
+    columns = {
+        "organizations": {
+            "management_id": "VARCHAR(32)",
+            "subscription_plan": "VARCHAR(12)",
+            "subscription_expires_at": "DATETIME",
+        },
+        "jobs": {"creator_id": "VARCHAR(32)"},
+        "screening_runs": {"queued_at": "DATETIME", "paused_us": "BIGINT NOT NULL DEFAULT 0"},
+    }
+    with engine.begin() as db:
+        for table, additions in columns.items():
+            existing = {column["name"] for column in inspect(db).get_columns(table)}
+            for name, definition in additions.items():
+                if name not in existing:
+                    db.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {name} {definition}")
+
+
 def evaluate(settings: Settings, args, folder: Path, manifest: dict, cases: list[EvalCase]) -> None:
     manifest_path = folder / "manifest.json"
     if manifest_path.exists() and load_json(manifest_path) != manifest:
@@ -691,12 +712,13 @@ def evaluate(settings: Settings, args, folder: Path, manifest: dict, cases: list
     if settings.uses_free_model():
         settings.openrouter_free_account_daily_limit = router.daily_limit()
     engine = engine_for(Settings.isolated((folder / "screening.sqlite3").resolve()).database_url)
-    Base.metadata.create_all(engine)
+    prepare_evaluation_database(engine)
     factory = sessionmaker(engine, expire_on_commit=False)
     with factory.begin() as db:
         org = db.scalar(select(Organization))
+        fixture = active_fixture_organization("Synthetic screening evaluation")
         if org is None:
-            org = Organization(name="Synthetic screening evaluation")
+            org = fixture
             db.add(org)
             db.flush()
             db.add(
@@ -706,6 +728,15 @@ def evaluate(settings: Settings, args, folder: Path, manifest: dict, cases: list
                     role=Role.RECRUITER,
                     state="active",
                 )
+            )
+        else:
+            org.subscription_plan = fixture.subscription_plan
+            org.subscription_expires_at = fixture.subscription_expires_at
+            staff = db.scalars(select(Membership).where(Membership.organization_id == org.id)).one()
+            db.execute(
+                update(Job)
+                .where(Job.organization_id == org.id, Job.creator_id.is_(None))
+                .values(creator_id=staff.id)
             )
         settings.screening_synthetic_organization_id = org.id
     worker = Worker(factory, router, OfflineStorage(), discard)

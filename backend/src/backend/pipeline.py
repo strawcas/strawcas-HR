@@ -26,8 +26,8 @@ def move(
     *,
     reopen: bool,
 ) -> Application:
-    row = get_application(db, actor.organization_id, application_id)
-    get_job(db, actor.organization_id, row.job_id, lock=True)
+    row = get_application(db, actor, application_id)
+    get_job(db, actor, row.job_id, lock=True)
     db.refresh(row)
     current = get_stage(db, row.job_id, row.stage_id)
     dest = get_stage(db, row.job_id, stage_id)
@@ -79,7 +79,7 @@ def configure(
     label: str | None,
     archive: bool = False,
 ) -> Stage:
-    job = get_job(db, actor.organization_id, job_id, lock=True)
+    job = get_job(db, actor, job_id, lock=True)
     active = stages(db, job.id)
     row = get_stage(db, job.id, stage_id) if stage_id else None
     if row is not None and (row.kind != StageKind.INTERMEDIATE or row.archived):
@@ -120,7 +120,7 @@ def configure(
 
 
 def reorder(db: Session, actor: Membership, job_id: str, ids: list[str]) -> list[Stage]:
-    job = get_job(db, actor.organization_id, job_id, lock=True)
+    job = get_job(db, actor, job_id, lock=True)
     active = stages(db, job.id)
     intermediate = {stage.id: stage for stage in active if stage.kind == StageKind.INTERMEDIATE}
     if set(ids) != set(intermediate) or len(ids) != len(intermediate):

@@ -28,7 +28,13 @@ const paragraphs = [
 ] as const
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
 
-export function JobsPage({ token }: { token: string }) {
+export function JobsPage({
+  token,
+  readOnly = false,
+}: {
+  token: string
+  readOnly?: boolean
+}) {
   const [params] = useSearchParams()
   const active = params.has('active')
   const jobs = useResource<Job[]>(active ? '/jobs?active=true' : '/jobs', token)
@@ -36,11 +42,17 @@ export function JobsPage({ token }: { token: string }) {
     <>
       <Heading
         title={active ? 'Active jobs' : 'Jobs'}
-        description="Manage openings and their recruitment pipelines."
+        description={
+          readOnly
+            ? 'Review openings and their recruitment pipelines.'
+            : 'Manage openings and their recruitment pipelines.'
+        }
         action={
-          <Link className="button primary" to="/jobs/new">
-            <Plus size={17} aria-hidden /> New job
-          </Link>
+          !readOnly && (
+            <Link className="button primary" to="/jobs/new">
+              <Plus size={17} aria-hidden /> New job
+            </Link>
+          )
         }
       />
       {active && (
@@ -177,7 +189,13 @@ export function JobEditor({
   )
 }
 
-export function JobPage({ token }: { token: string }) {
+export function JobPage({
+  token,
+  readOnly = false,
+}: {
+  token: string
+  readOnly?: boolean
+}) {
   const { jobId } = useParams()
   const job = useResource<JobDetail>(`/jobs/${jobId}`, token)
   const [editing, setEditing] = useState(false)
@@ -200,10 +218,12 @@ export function JobPage({ token }: { token: string }) {
       <State {...job} />
       <section className="panel">
         <div className="actions">
-          <button className="button" onClick={() => setEditing(!editing)}>
-            {editing ? 'Hide editor' : 'Edit job'}
-          </button>
-          {current.status !== 'closed' && (
+          {!readOnly && (
+            <button className="button" onClick={() => setEditing(!editing)}>
+              {editing ? 'Hide editor' : 'Edit job'}
+            </button>
+          )}
+          {!readOnly && current.status !== 'closed' && (
             <Form
               action={async () => {
                 await mutate(
@@ -220,11 +240,14 @@ export function JobPage({ token }: { token: string }) {
               </button>
             </Form>
           )}
-          {current.status !== 'draft' && (
-            <>
+          {current.status !== 'draft' &&
+            (!readOnly || current.status === 'published') && (
               <Link className="button" to={link} target="_blank">
                 Public page <ArrowUpRight size={16} aria-hidden />
               </Link>
+            )}
+          {!readOnly && current.status !== 'draft' && (
+            <>
               <button
                 className="button"
                 onClick={() => {
@@ -256,7 +279,7 @@ export function JobPage({ token }: { token: string }) {
           </p>
         )}
       </section>
-      {editing && (
+      {editing && !readOnly ? (
         <JobEditor
           token={token}
           job={current}
@@ -265,12 +288,22 @@ export function JobPage({ token }: { token: string }) {
             job.reload()
           }}
         />
+      ) : (
+        <section className="panel">
+          {paragraphs.map(([key, label]) => (
+            <div key={key}>
+              <h2>{label}</h2>
+              <p className="prose-text">{current[key]}</p>
+            </div>
+          ))}
+        </section>
       )}
       <Pipeline
         key={current.id}
         job={current}
         token={token}
         reload={job.reload}
+        readOnly={readOnly}
       />
     </>
   )

@@ -6,11 +6,14 @@ from sqlalchemy import func, select
 
 from backend.application_models import Application
 from backend.application_routes import ListApplication, summary
+from backend.audit import Audit
 from backend.db import utcnow
-from backend.dependencies import Db, Staff
+from backend.dependencies import Db, Recruitment
 from backend.job_models import DEFAULT_STAGES, Job, Stage
 from backend.job_routes import JobView
 from backend.jobs import is_open, list_jobs
+from backend.recruitment_access import job_scope
+from backend.staff_models import Role
 from backend.staff_routes import EventView, events
 
 router = APIRouter(prefix="/api")
@@ -39,17 +42,18 @@ class Dashboard(BaseModel):
 
 
 @router.get("/dashboard")
-def dashboard(db: Db, actor: Staff) -> Dashboard:
+def dashboard(db: Db, actor: Recruitment) -> Dashboard:
     org = actor.organization_id
     now = utcnow()
     since = now - timedelta(days=7)
-    jobs = list_jobs(db, org)
+    scope = job_scope(actor)
+    jobs = list_jobs(db, actor)
     active = [job for job in jobs if is_open(job, now)]
     rows = db.execute(
         select(Application, Job, Stage)
         .join(Job, Application.job_id == Job.id)
         .join(Stage, Application.stage_id == Stage.id)
-        .where(Job.organization_id == org)
+        .where(scope)
         .order_by(Application.created_at.desc(), Application.id.desc())
         .limit(8)
     ).all()
@@ -58,7 +62,7 @@ def dashboard(db: Db, actor: Staff) -> Dashboard:
         .join(Job, Stage.job_id == Job.id)
         .outerjoin(Application, Application.stage_id == Stage.id)
         .where(
-            Job.organization_id == org,
+            scope,
             ~Stage.archived,
         )
         .group_by(Stage.id, Job.id)
@@ -90,12 +94,17 @@ def dashboard(db: Db, actor: Staff) -> Dashboard:
             .select_from(Application)
             .join(Job)
             .where(
-                Job.organization_id == org,
+                scope,
                 Application.created_at >= since,
                 Application.created_at <= now,
             )
         )
         or 0
+    )
+    visible_jobs = select(Job.id).where(scope)
+    visible_applications = select(Application.id).where(Application.job_id.in_(visible_jobs))
+    visible_activity = ((Audit.entity_type == "job") & Audit.entity_id.in_(visible_jobs)) | (
+        (Audit.entity_type == "application") & Audit.entity_id.in_(visible_applications)
     )
     return Dashboard(
         total_applicants=sum(count for _, _, count in groups),
@@ -108,5 +117,7 @@ def dashboard(db: Db, actor: Staff) -> Dashboard:
         stages=[*standard.values(), *custom],
         jobs=[JobView.model_validate(job) for job in active[:8]],
         recent=[summary(row, job, stage) for row, job, stage in rows],
-        activity=events(db, org, limit=12),
+        activity=events(
+            db, org, limit=12, scope=None if actor.role == Role.ADMIN else visible_activity
+        ),
     )

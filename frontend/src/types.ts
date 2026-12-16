@@ -1,6 +1,44 @@
-export type Role = 'admin' | 'recruiter'
-export type Member = { id: string; email: string; role: Role; state: string }
-export type Me = { member: Member; organization: { id: string; name: string } }
+export type Role = 'admin' | 'recruiter' | 'viewer'
+export const roleLabel = (role?: Role | null) =>
+  role ? role[0].toUpperCase() + role.slice(1) : 'No role'
+export type Member = {
+  id: string
+  email: string
+  name: string | null
+  role: Role | null
+  state: string
+  recruiter_ids: string[]
+}
+export type Organization = {
+  id: string
+  name: string
+  management_id: string | null
+}
+export type JoinStatus = {
+  id: string
+  state: 'pending' | 'approved' | 'declined'
+  requested_at: string
+}
+export type Subscription = {
+  plan: 'monthly' | 'six_months' | 'yearly' | null
+  state: 'unsubscribed' | 'active' | 'grace' | 'locked'
+  expires_at: string | null
+  locked_at: string | null
+}
+export type Profile = {
+  id: string
+  name: string
+  email: string
+  birthday: string | null
+}
+export type Me = {
+  profile: Profile
+  member: Member | null
+  organization: Organization | null
+  join_requests: JoinStatus[]
+  subscription: Subscription | null
+  server_time: string
+}
 export type JobFields = {
   title: string
   department: string

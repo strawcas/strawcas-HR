@@ -7,21 +7,25 @@ from backend.application_models import Application, Document
 from backend.applications import get_application
 from backend.audit import record
 from backend.config import Settings
+from backend.db import utcnow
 from backend.documents import current_document
-from backend.errors import conflict, missing
+from backend.errors import Problem, conflict, missing
 from backend.intake_ai import NOTICE, digest
 from backend.job_models import Job
 from backend.jobs import get_job
 from backend.screening_models import ScreeningRun, Status
+from backend.staff import organization
+from backend.staff_models import Membership, Organization
+from backend.subscriptions import permits_recruitment, recruiting_organizations
 
 ACTIVE = (Status.PENDING, Status.RUNNING)
 
 
 def context(
-    db: Session, org: str, application_id: str, *, lock: bool = False
+    db: Session, actor: str | Membership, application_id: str, *, lock: bool = False
 ) -> tuple[Application, Job, Document | None]:
-    applicant = get_application(db, org, application_id)
-    job = get_job(db, org, applicant.job_id, lock=lock)
+    applicant = get_application(db, actor, application_id)
+    job = get_job(db, actor, applicant.job_id, lock=lock)
     if lock:
         db.refresh(applicant)
     return applicant, job, current_document(db, application_id)
@@ -91,6 +95,8 @@ def start(
     retry: bool = False,
 ) -> ScreeningRun:
     applicant, job, document = context(db, org, application_id, lock=True)
+    if not permits_recruitment(organization(db, org), utcnow()):
+        raise Problem(403, "Recruitment requires an active organization subscription.")
     query = history(application_id, org)
     existing = db.scalar(query.where(ScreeningRun.request_key == key))
     if existing is not None:
@@ -135,8 +141,10 @@ def reconcile_one(db: Session, settings: Settings, application_id: str | None = 
     query = (
         select(Application.id, Job.organization_id)
         .join(Job)
+        .join(Organization, Organization.id == Job.organization_id)
         .where(
             Application.screening_pending.is_(True),
+            recruiting_organizations(utcnow()),
         )
         .order_by(Application.created_at)
         .limit(1)
@@ -148,11 +156,18 @@ def reconcile_one(db: Session, settings: Settings, application_id: str | None = 
         return False
     application_id, org = pending
     applicant, _, doc = context(db, org, application_id, lock=True)
+    if not permits_recruitment(organization(db, org), utcnow()):
+        return False
     if not applicant.screening_pending:
         return False
     if not opted_in(applicant) or doc is None or db.scalar(history(application_id, org).limit(1)):
         applicant.screening_pending = False
         db.commit()
     else:
-        start(db, settings, org, application_id, "automatic")
+        try:
+            start(db, settings, org, application_id, "automatic")
+        except Problem as error:
+            if error.status != 403:
+                raise
+            return False
     return True

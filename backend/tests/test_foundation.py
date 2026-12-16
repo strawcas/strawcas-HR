@@ -40,9 +40,6 @@ def test_seed_guard(monkeypatch) -> None:
         development_target(settings)
     settings.database_url = "postgresql://postgres@db.example.supabase.co/postgres"
     assert development_target(settings).database == "postgres"
-    with pytest.raises(ValueError, match="service role"):
-        maintenance.run("setup", settings)
-    settings.supabase_service_role_key = "unused"
     with pytest.raises(ValueError, match="test inbox"):
         maintenance.run("setup", settings)
     monkeypatch.setattr(maintenance, "Settings", lambda: Settings.isolated())

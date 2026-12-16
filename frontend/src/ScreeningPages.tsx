@@ -151,10 +151,12 @@ export function ApplicantScreening({
   id,
   token,
   hasResume,
+  readOnly = false,
 }: {
   id: string
   token: string
   hasResume: boolean
+  readOnly?: boolean
 }) {
   const path = `/applications/${id}/screening`
   const result = useResource<Profile>(path, token)
@@ -183,55 +185,56 @@ export function ApplicantScreening({
           ) : data.pending ? (
             <p role="status">Pending</p>
           ) : null}
-          {data.ai_screening !== true ? (
-            <>
-              <p className="muted">
-                {data.ai_screening === false
-                  ? 'The applicant declined AI screening. You can review this application manually.'
-                  : 'AI screening requires the applicant’s opt-in.'}
-              </p>
-              <button
-                className="button"
-                disabled={busy}
-                onClick={() => permission(true)}
-              >
-                Confirm the applicant opted into AI screening
-              </button>
-            </>
-          ) : (
-            <div className="actions">
-              <button
-                className="button primary"
-                disabled={
-                  busy || !hasResume || Boolean(latest && active(latest))
-                }
-                onClick={() =>
-                  void action(
-                    latest?.status === 'failed' ? retryPath(latest.id) : path,
-                    'POST',
-                    {
-                      request_key: crypto.randomUUID(),
-                      previous_id: latest?.id ?? null,
-                    },
-                  )
-                }
-              >
-                {latest?.status === 'failed'
-                  ? 'Retry screening'
-                  : latest
-                    ? 'Repeat screening'
-                    : 'Start screening'}
-              </button>
-              <button
-                className="button"
-                disabled={busy}
-                onClick={() => permission(false)}
-              >
-                Record that the applicant declined
-              </button>
-            </div>
-          )}
-          {!hasResume && (
+          {!readOnly &&
+            (data.ai_screening !== true ? (
+              <>
+                <p className="muted">
+                  {data.ai_screening === false
+                    ? 'The applicant declined AI screening. You can review this application manually.'
+                    : 'AI screening requires the applicant’s opt-in.'}
+                </p>
+                <button
+                  className="button"
+                  disabled={busy}
+                  onClick={() => permission(true)}
+                >
+                  Confirm the applicant opted into AI screening
+                </button>
+              </>
+            ) : (
+              <div className="actions">
+                <button
+                  className="button primary"
+                  disabled={
+                    busy || !hasResume || Boolean(latest && active(latest))
+                  }
+                  onClick={() =>
+                    void action(
+                      latest?.status === 'failed' ? retryPath(latest.id) : path,
+                      'POST',
+                      {
+                        request_key: crypto.randomUUID(),
+                        previous_id: latest?.id ?? null,
+                      },
+                    )
+                  }
+                >
+                  {latest?.status === 'failed'
+                    ? 'Retry screening'
+                    : latest
+                      ? 'Repeat screening'
+                      : 'Start screening'}
+                </button>
+                <button
+                  className="button"
+                  disabled={busy}
+                  onClick={() => permission(false)}
+                >
+                  Record that the applicant declined
+                </button>
+              </div>
+            ))}
+          {!hasResume && !readOnly && (
             <p className="muted">Upload a résumé to request screening.</p>
           )}
           {data.qualifications && (
@@ -284,7 +287,13 @@ export function ApplicantScreening({
   )
 }
 
-export function AgentActivity({ token }: { token: string }) {
+export function AgentActivity({
+  token,
+  readOnly = false,
+}: {
+  token: string
+  readOnly?: boolean
+}) {
   const [page, setPage] = useState(0)
   const result = useResource<Activity[]>(
     `/screening/executions?offset=${page * 30}`,
@@ -378,7 +387,7 @@ export function AgentActivity({ token }: { token: string }) {
                       {run.cost != null ? `USD ${run.cost.toFixed(4)}` : '—'}
                     </td>
                     <td>
-                      {run.retryable && (
+                      {!readOnly && run.retryable && (
                         <button
                           className="button"
                           disabled={busy}

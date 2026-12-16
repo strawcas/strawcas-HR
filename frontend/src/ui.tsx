@@ -150,6 +150,15 @@ const names: Record<string, string> = {
   'staff.accepted': 'Invitation accepted',
   'staff.role_changed': 'Staff role changed',
   'staff.revoked': 'Staff access revoked',
+  'staff.active': 'Staff access restored',
+  'staff.suspended': 'Staff access suspended',
+  'staff.removed': 'Staff member removed',
+  'staff.join_code_created': 'Join code generated',
+  'staff.join_code_revoked': 'Join code revoked',
+  'staff.join_approved': 'Join request approved',
+  'staff.join_declined': 'Join request declined',
+  'staff.viewer_scope_changed': 'Viewer access changed',
+  'organization.created': 'Organization created',
   'organization.updated': 'Organization updated',
 }
 

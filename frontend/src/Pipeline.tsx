@@ -14,10 +14,12 @@ export default function Pipeline({
   job,
   token,
   reload,
+  readOnly = false,
 }: {
   job: JobDetail
   token: string
   reload: () => void
+  readOnly?: boolean
 }) {
   const rows = useResource<Applicant[]>(`/applications?job_id=${job.id}`, token)
   const [editing, setEditing] = useState(false)
@@ -55,13 +57,15 @@ export default function Pipeline({
     <section className="pipeline">
       <header className="section-heading">
         <h2>Recruitment pipeline</h2>
-        <button
-          className="button"
-          aria-expanded={editing}
-          onClick={() => setEditing(!editing)}
-        >
-          <Settings2 size={16} aria-hidden /> Configure stages
-        </button>
+        {!readOnly && (
+          <button
+            className="button"
+            aria-expanded={editing}
+            onClick={() => setEditing(!editing)}
+          >
+            <Settings2 size={16} aria-hidden /> Configure stages
+          </button>
+        )}
       </header>
       {status && (
         <p className="success" role="status">
@@ -70,7 +74,7 @@ export default function Pipeline({
       )}
       {error && <State error={error} />}
       <State {...rows} />
-      {editing && (
+      {editing && !readOnly && (
         <section className="panel">
           <Form
             action={(data) => configure('', 'POST', Object.fromEntries(data))}
@@ -156,56 +160,58 @@ export default function Pipeline({
                   <Link id={`candidate-${row.id}`} to={`/applicants/${row.id}`}>
                     {row.name}
                   </Link>
-                  <Form
-                    key={row.stage_revision}
-                    className="move-form"
-                    action={async (data) => {
-                      const action = decided(stage) ? 'reopen' : 'move'
-                      await mutate(
-                        `/applications/${row.id}/decision/${action}`,
-                        'POST',
-                        {
-                          stage_id: data.get('stage'),
-                          revision: row.stage_revision,
-                        },
-                        token,
-                      )
-                      setStatus(
-                        `${row.name} ${action === 'reopen' ? 'reopened' : 'moved'}.`,
-                      )
-                      focus.current = row.id
-                      rows.reload()
-                    }}
-                  >
-                    <label className="sr-only" htmlFor={`stage-${row.id}`}>
-                      Destination stage for {row.name}
-                    </label>
-                    <select
-                      id={`stage-${row.id}`}
-                      name="stage"
-                      required
-                      defaultValue=""
-                    >
-                      <option value="">Choose stage</option>
-                      {job.stages
-                        .filter(
-                          (dest) =>
-                            dest.id !== stage.id &&
-                            (!decided(stage) || !decided(dest)),
+                  {!readOnly && (
+                    <Form
+                      key={row.stage_revision}
+                      className="move-form"
+                      action={async (data) => {
+                        const action = decided(stage) ? 'reopen' : 'move'
+                        await mutate(
+                          `/applications/${row.id}/decision/${action}`,
+                          'POST',
+                          {
+                            stage_id: data.get('stage'),
+                            revision: row.stage_revision,
+                          },
+                          token,
                         )
-                        .map((dest) => (
-                          <option key={dest.id} value={dest.id}>
-                            {dest.label}
-                          </option>
-                        ))}
-                    </select>
-                    <button
-                      className="button"
-                      aria-label={`${decided(stage) ? 'Reopen' : 'Move'} ${row.name}`}
+                        setStatus(
+                          `${row.name} ${action === 'reopen' ? 'reopened' : 'moved'}.`,
+                        )
+                        focus.current = row.id
+                        rows.reload()
+                      }}
                     >
-                      {decided(stage) ? 'Reopen' : 'Move'}
-                    </button>
-                  </Form>
+                      <label className="sr-only" htmlFor={`stage-${row.id}`}>
+                        Destination stage for {row.name}
+                      </label>
+                      <select
+                        id={`stage-${row.id}`}
+                        name="stage"
+                        required
+                        defaultValue=""
+                      >
+                        <option value="">Choose stage</option>
+                        {job.stages
+                          .filter(
+                            (dest) =>
+                              dest.id !== stage.id &&
+                              (!decided(stage) || !decided(dest)),
+                          )
+                          .map((dest) => (
+                            <option key={dest.id} value={dest.id}>
+                              {dest.label}
+                            </option>
+                          ))}
+                      </select>
+                      <button
+                        className="button"
+                        aria-label={`${decided(stage) ? 'Reopen' : 'Move'} ${row.name}`}
+                      >
+                        {decided(stage) ? 'Reopen' : 'Move'}
+                      </button>
+                    </Form>
+                  )}
                 </article>
               ))}
             </section>

@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import {
   BrowserRouter,
   Link,
@@ -17,12 +17,14 @@ import {
   UsersRound,
 } from 'lucide-react'
 import { accessChanged } from './api'
-import { AcceptInvite, SignIn } from './AuthPages'
-import { useAuth } from './useAuth'
+import { SignIn, SignUp } from './AuthPages'
+import { authCallback, useAuth } from './useAuth'
 import { Brand, State } from './ui'
 import { useResource } from './useResource'
 import type { Me } from './types'
 import SettingsPage from './SettingsPage'
+import Profile from './Profile'
+import OrganizationOnboarding from './OrganizationOnboarding'
 import { JobEditor, JobPage, JobsPage, PublicJob } from './JobsPages'
 import { ApplicantPage, ApplicantsPage } from './ApplicantsPages'
 import DashboardPage from './DashboardPage'
@@ -44,17 +46,56 @@ function Workspace() {
   const { client, session, error } = useAuth()
   const location = useLocation()
   const token = session?.access_token
-  const isInvite = location.pathname === '/accept-invite'
-  const me = useResource<Me>(token && !isInvite ? '/me' : null, token)
+  const me = useResource<Me>(token ? '/me' : null, token)
   const refresh = me.reload
+  const subscription = me.data?.subscription
+  const next =
+    subscription?.state === 'active'
+      ? subscription.expires_at
+      : subscription?.state === 'grace'
+        ? subscription.locked_at
+        : null
+  const serverTime = me.data?.server_time
+  const transition = next && `${me.data?.organization?.id}:${next}`
+  const [passed, setPassed] = useState<string | null>(null)
+  const state =
+    transition && passed === transition
+      ? subscription?.state === 'active'
+        ? 'grace'
+        : 'locked'
+      : subscription?.state
+  useEffect(() => {
+    if (!next || !serverTime || !transition || passed === transition) return
+    const delay = Math.max(0, Date.parse(next) - Date.parse(serverTime))
+    const timeout = window.setTimeout(
+      () => {
+        if (delay <= 2147483647) setPassed(transition)
+        refresh()
+      },
+      Math.min(delay, 2147483647),
+    )
+    return () => window.clearTimeout(timeout)
+  }, [next, serverTime, transition, passed, refresh])
+  const pending = me.data?.join_requests.some(
+    (request) => request.state === 'pending',
+  )
+  const memberId = me.data?.member?.id
+  useEffect(() => {
+    if (!pending || memberId) return
+    const poll = window.setInterval(refresh, 10_000)
+    return () => window.clearInterval(poll)
+  }, [pending, memberId, refresh])
   useEffect(() => {
     window.addEventListener(accessChanged, refresh)
-    return () => window.removeEventListener(accessChanged, refresh)
+    window.addEventListener('focus', refresh)
+    return () => {
+      window.removeEventListener(accessChanged, refresh)
+      window.removeEventListener('focus', refresh)
+    }
   }, [refresh])
   const signOut = () => {
     void client?.auth.signOut({ scope: 'local' })
   }
-  if (isInvite) return <AcceptInvite client={client} session={session} />
   if (session === undefined)
     return (
       <div className="authentication">
@@ -62,8 +103,27 @@ function Workspace() {
         <State loading />
       </div>
     )
+  if (location.pathname === authCallback && (error || !session))
+    return (
+      <div className="authentication">
+        <main className="auth-card">
+          <Brand />
+          <h1>Account confirmation</h1>
+          {error ? (
+            <State error={error} />
+          ) : (
+            <p>Sign in to check your account details.</p>
+          )}
+          <Link to={session ? '/settings' : '/sign-in'}>
+            {session ? 'Back to settings' : 'Sign in'}
+          </Link>
+        </main>
+      </div>
+    )
   if (!session)
-    return location.pathname === '/sign-in' ? (
+    return location.pathname === '/sign-up' ? (
+      <SignUp client={client} error={error} />
+    ) : location.pathname === '/sign-in' ? (
       <SignIn client={client} error={error} />
     ) : (
       <Navigate to="/sign-in" replace />
@@ -88,62 +148,159 @@ function Workspace() {
       </div>
     )
 
+  const { member, organization } = me.data
+  const available = state === 'active' || state === 'grace'
+  const recruiting =
+    available && Boolean(member?.role) && member?.state === 'active'
+  const writable = recruiting && member?.role !== 'viewer'
+  const home = recruiting
+    ? '/dashboard'
+    : member?.role === 'admin' && organization
+      ? '/settings?section=subscription'
+      : '/settings'
+  if (
+    location.pathname === '/sign-in' ||
+    location.pathname === '/sign-up' ||
+    location.pathname === authCallback
+  )
+    return <Navigate to={home} replace />
+  if (!member || !organization)
+    return (
+      <div className="account-onboarding">
+        <header className="actions">
+          <Brand />
+          <button className="button" onClick={signOut}>
+            Sign out
+          </button>
+        </header>
+        <main>
+          <h1>
+            {member?.state === 'suspended'
+              ? 'Account settings'
+              : 'Set up your workspace'}
+          </h1>
+          {member?.state === 'suspended' ? (
+            <State error="Your organization membership is suspended. Contact your organization admin." />
+          ) : (
+            <OrganizationOnboarding
+              me={me.data}
+              token={token}
+              refresh={refresh}
+            />
+          )}
+          <Profile
+            me={me.data}
+            client={client}
+            token={token}
+            refresh={refresh}
+          />
+        </main>
+      </div>
+    )
   return (
     <div className="workspace">
       <a className="skip-link" href="#workspace-content">
         Skip to content
       </a>
       <aside className="sidebar">
-        <Link to="/dashboard">
+        <Link to={home}>
           <Brand />
         </Link>
-        <div className="organization">{me.data.organization.name}</div>
+        <div className="organization">{organization.name}</div>
         <nav aria-label="Workspace">
-          {navigation.map(([label, path, Icon]) => (
-            <NavLink key={path} to={path}>
-              <Icon size={18} aria-hidden />
-              {label}
-            </NavLink>
-          ))}
+          {navigation
+            .filter(([, path]) => recruiting || path === '/settings')
+            .map(([label, path, Icon]) => (
+              <NavLink key={path} to={path}>
+                <Icon size={18} aria-hidden />
+                {label}
+              </NavLink>
+            ))}
         </nav>
         <div className="sidebar-footer">
-          <div className="identity">{me.data.member.email}</div>
+          <div className="identity">
+            {me.data.profile?.email ?? member.email}
+          </div>
           <button className="sign-out" onClick={signOut}>
             <LogOut size={17} aria-hidden /> Sign out
           </button>
         </div>
       </aside>
       <main id="workspace-content" className="workspace-content" tabIndex={-1}>
-        <Routes>
-          <Route
-            path="/sign-in"
-            element={<Navigate to="/dashboard" replace />}
-          />
-          <Route path="/dashboard" element={<DashboardPage token={token} />} />
-          <Route
-            path="/agent-activity"
-            element={<AgentActivity token={token} />}
-          />
-          <Route path="/jobs" element={<JobsPage token={token} />} />
-          <Route path="/jobs/new" element={<JobEditor token={token} />} />
-          <Route path="/jobs/:jobId" element={<JobPage token={token} />} />
-          <Route
-            path="/applicants"
-            element={<ApplicantsPage token={token} />}
-          />
-          <Route
-            path="/applicants/:applicationId"
-            element={<ApplicantPage token={token} />}
-          />
+        {state === 'grace' && (
+          <p className="renewal-reminder" role="status">
+            Your organization subscription has expired.{' '}
+            <Link to="/settings?section=subscription">Review renewal</Link>{' '}
+            before recruitment access ends.
+          </p>
+        )}
+        {!available && (
+          <p className="renewal-reminder" role="status">
+            Recruitment access is locked.{' '}
+            <Link to="/settings?section=subscription">View subscription</Link>.
+          </p>
+        )}
+        <Routes
+          key={`${member.id}:${member.role}:${member.recruiter_ids.join(',')}`}
+        >
+          {recruiting && (
+            <>
+              <Route
+                path="/dashboard"
+                element={<DashboardPage token={token} />}
+              />
+              <Route
+                path="/agent-activity"
+                element={<AgentActivity token={token} readOnly={!writable} />}
+              />
+              <Route
+                path="/jobs"
+                element={<JobsPage token={token} readOnly={!writable} />}
+              />
+              <Route
+                path="/jobs/new"
+                element={
+                  writable ? (
+                    <JobEditor token={token} />
+                  ) : (
+                    <Navigate to="/jobs" replace />
+                  )
+                }
+              />
+              <Route
+                path="/jobs/:jobId"
+                element={<JobPage token={token} readOnly={!writable} />}
+              />
+              <Route
+                path="/applicants"
+                element={<ApplicantsPage token={token} readOnly={!writable} />}
+              />
+              <Route
+                path="/applicants/:applicationId"
+                element={<ApplicantPage token={token} readOnly={!writable} />}
+              />
+            </>
+          )}
           <Route
             path="/settings"
             element={
-              <SettingsPage me={me.data} token={token} refresh={refresh} />
+              <SettingsPage
+                me={{ ...me.data, member, organization }}
+                client={client}
+                token={token}
+                refresh={refresh}
+              />
             }
           />
           <Route
             path="*"
-            element={<State error="This page could not be found." />}
+            element={
+              recruiting ? (
+                <State error="This page could not be found." />
+              ) : (
+                <Navigate to={home} replace />
+              )
+            }
           />
         </Routes>
       </main>

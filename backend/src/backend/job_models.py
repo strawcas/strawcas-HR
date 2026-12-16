@@ -1,7 +1,7 @@
 from datetime import datetime
 from enum import StrEnum
 
-from sqlalchemy import ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy import ForeignKey, ForeignKeyConstraint, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.audit import new_id
@@ -34,9 +34,17 @@ DEFAULT_STAGES = (
 
 class Job(Base):
     __tablename__ = "jobs"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["organization_id", "creator_id"],
+            ["memberships.organization_id", "memberships.id"],
+            name="fk_job_creator",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
     organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), index=True)
+    creator_id: Mapped[str | None] = mapped_column(String(32), index=True)
     public_id: Mapped[str] = mapped_column(String(32), unique=True, default=new_id)
     title: Mapped[str] = mapped_column(String(160))
     department: Mapped[str] = mapped_column(String(160))

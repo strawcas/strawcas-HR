@@ -7,14 +7,17 @@ from sqlalchemy import select
 from sqlalchemy.orm import aliased
 
 from backend.application_models import Application
+from backend.applications import get_application
 from backend.audit import record
-from backend.dependencies import Db, Staff
+from backend.dependencies import Db, Recruitment, RecruitmentWriter
 from backend.errors import Problem
 from backend.extraction_models import ResumeQualifications
 from backend.intake_ai import NOTICE
 from backend.job_models import Job
+from backend.recruitment_access import job_scope
 from backend.screening import context, get_run, history, input_versions, start
 from backend.screening_models import ScreeningRun, Status
+from backend.staff_models import Role
 
 router = APIRouter(prefix="/api")
 
@@ -73,9 +76,9 @@ class ScreeningView(BaseModel):
 
 
 @router.get("/applications/{application_id}/screening", response_model=ScreeningView)
-def detail(application_id: str, db: Db, staff: Staff):
+def detail(application_id: str, db: Db, staff: Recruitment):
     org = staff.organization_id
-    applicant, job, document = context(db, org, application_id)
+    applicant, job, document = context(db, staff, application_id)
     qualifications = db.get(ResumeQualifications, document.id) if document else None
     history_query = history(application_id, org)
     runs = list(db.scalars(history_query.limit(100)))
@@ -94,10 +97,10 @@ def detail(application_id: str, db: Db, staff: Staff):
 
 
 @router.put("/applications/{application_id}/screening/permission")
-def permission(application_id: str, choice: Permission, db: Db, staff: Staff):
+def permission(application_id: str, choice: Permission, db: Db, staff: RecruitmentWriter):
     if choice.notice != NOTICE:
         raise Problem(422, "Use the current applicant AI notice.")
-    applicant, _, _ = context(db, staff.organization_id, application_id, lock=True)
+    applicant, _, _ = context(db, staff, application_id, lock=True)
     applicant.ai_screening = choice.opted_in
     applicant.ai_notice = choice.notice
     if not choice.opted_in:
@@ -116,7 +119,10 @@ def permission(application_id: str, choice: Permission, db: Db, staff: Staff):
 
 
 @router.post("/applications/{application_id}/screening", status_code=202, response_model=RunView)
-def request_run(application_id: str, payload: RunInput, request: Request, db: Db, staff: Staff):
+def request_run(
+    application_id: str, payload: RunInput, request: Request, db: Db, staff: RecruitmentWriter
+):
+    get_application(db, staff, application_id)
     return start(
         db,
         request.app.state.settings,
@@ -129,8 +135,9 @@ def request_run(application_id: str, payload: RunInput, request: Request, db: Db
 
 
 @router.post("/screening/executions/{run_id}/retry", status_code=202, response_model=RunView)
-def retry_run(run_id: str, payload: RunInput, request: Request, db: Db, staff: Staff):
+def retry_run(run_id: str, payload: RunInput, request: Request, db: Db, staff: RecruitmentWriter):
     original = get_run(db, staff.organization_id, run_id)
+    get_application(db, staff, original.application_id)
     return start(
         db,
         request.app.state.settings,
@@ -146,7 +153,7 @@ def retry_run(run_id: str, payload: RunInput, request: Request, db: Db, staff: S
 @router.get("/screening/executions", response_model=list[Activity])
 def activity(
     db: Db,
-    staff: Staff,
+    staff: Recruitment,
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=100)] = 30,
 ):
@@ -175,7 +182,7 @@ def activity(
         .join(Job, Job.id == Application.job_id)
         .where(
             ScreeningRun.organization_id == staff.organization_id,
-            Job.organization_id == staff.organization_id,
+            job_scope(staff),
         )
         .order_by(ScreeningRun.created_at.desc(), ScreeningRun.id.desc())
         .offset(offset)
@@ -187,7 +194,11 @@ def activity(
             application_name=name,
             job_title=title,
             retryable=bool(
-                opted_in and notice == NOTICE and run.id == last and run.status == Status.FAILED
+                staff.role != Role.VIEWER
+                and opted_in
+                and notice == NOTICE
+                and run.id == last
+                and run.status == Status.FAILED
             ),
         )
         for run, name, title, opted_in, notice, last in records

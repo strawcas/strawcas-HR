@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import sessionmaker
 
+from backend.account_routes import router as account_router
 from backend.ai_quota import Quota
 from backend.ai_telemetry import Record, recorder
 from backend.application_routes import router as applications_router
@@ -96,6 +97,7 @@ def create_app(
         return {"status": "ok"}
 
     for router in (
+        account_router,
         staff_router,
         jobs_router,
         applications_router,

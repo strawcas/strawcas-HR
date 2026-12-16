@@ -13,7 +13,7 @@ import { ApplicantPage, ApplicantsPage } from './ApplicantsPages'
 import DashboardPage from './DashboardPage'
 import { JobEditor, JobPage, JobsPage, PublicJob } from './JobsPages'
 import SettingsPage from './SettingsPage'
-import { AcceptInvite } from './AuthPages'
+import { SignUp } from './AuthPages'
 import { get, mutate } from './api'
 import { Form, History, State } from './ui'
 import type {
@@ -23,7 +23,7 @@ import type {
   JobDetail,
   Me,
 } from './types'
-import type { Session, SupabaseClient } from '@supabase/supabase-js'
+import type { SupabaseClient } from '@supabase/supabase-js'
 
 const auth = vi.hoisted(() => {
   const active = { access_token: 'test' }
@@ -45,6 +45,9 @@ const auth = vi.hoisted(() => {
       listener?.('SIGNED_OUT', null)
     }),
     updateUser: vi.fn(async () => ({ error: null })),
+    signInWithOAuth: vi.fn(async () => ({ error: null })),
+    initialize: vi.fn(async () => ({ error: null })),
+    setSession: vi.fn(async () => ({ error: null })),
   }
 })
 vi.mock('@supabase/supabase-js', () => ({ createClient: () => ({ auth }) }))
@@ -96,15 +99,31 @@ const applicant: ApplicationDetail = {
   history: [event],
   notes: [{ id: 'n1', text: 'Reviewed application', created_at: time }],
 }
-const me: Me = {
+const me = {
+  profile: {
+    id: 'staff',
+    name: 'Test User',
+    email: 'staff@example.com',
+    birthday: null,
+  },
+  join_requests: [],
+  server_time: time,
+  subscription: {
+    plan: 'monthly',
+    state: 'active',
+    expires_at: '2026-12-30T02:00:00Z',
+    locked_at: '2027-01-06T02:00:00Z',
+  },
   member: {
     id: 'staff',
     email: 'staff@example.com',
     state: 'active',
     role: 'admin',
+    name: 'Test User',
+    recruiter_ids: [],
   },
-  organization: { id: 'org', name: 'Studio People' },
-}
+  organization: { id: 'org', name: 'Studio People', management_id: 'staff' },
+} satisfies Me
 const dashboard: DashboardData = {
   total_applicants: 1,
   active_jobs: 1,
@@ -192,7 +211,33 @@ function standard(url: string, init?: RequestInit): Promise<Response> {
       value = { message: 'Received.' }
       break
     case '/api/settings/staff':
-      value = [me.member, { ...me.member, id: 'second', state: 'revoked' }]
+      value = [
+        me.member,
+        {
+          ...me.member,
+          id: 'second',
+          name: null,
+          email: 'second@example.com',
+          role: 'recruiter',
+        },
+      ]
+      break
+    case '/api/settings/join-codes':
+      value =
+        init?.method === 'POST'
+          ? {
+              id: 'code',
+              code: 'demo-code',
+              expires_at: time,
+              revoked_at: null,
+            }
+          : []
+      break
+    case '/api/settings/join-requests':
+      value = []
+      break
+    case '/api/auth/verify':
+      value = { access_token: 'verified', refresh_token: 'refresh' }
       break
     case '/api/settings/activity':
       value = [event]
@@ -289,7 +334,7 @@ test('shows unauthorized workspace and public errors', async () => {
   )
 })
 
-test('renders an unconfigured sign-in and accepts an invitation with a verified session', async () => {
+test('renders an unconfigured sign-in and starts Google signup', async () => {
   send.mockResolvedValueOnce(response({ url: '', key: '' }))
   render(<App />)
   expect((await screen.findByRole('alert')).textContent).toContain(
@@ -297,24 +342,19 @@ test('renders an unconfigured sign-in and accepts an invitation with a verified 
   )
   cleanup()
   const client = { auth } as unknown as SupabaseClient
-  const session = auth.active as Session
-  const view = render(
+  render(
     <MemoryRouter>
-      <AcceptInvite client={client} session={null} />
+      <SignUp client={client} />
     </MemoryRouter>,
   )
-  await screen.findByRole('alert')
-  view.rerender(
-    <MemoryRouter>
-      <AcceptInvite client={client} session={session} />
-    </MemoryRouter>,
-  )
-  fireEvent.change(screen.getByLabelText('Create a password'), {
-    target: { value: 'synthetic123' },
-  })
-  click('Accept invitation')
+  click('Sign up with Google')
   await waitFor(() =>
-    expect(auth.updateUser).toHaveBeenCalledWith({ password: 'synthetic123' }),
+    expect(auth.signInWithOAuth).toHaveBeenCalledWith({
+      provider: 'google',
+      options: {
+        redirectTo: new URL('/auth/callback', window.location.origin).href,
+      },
+    }),
   )
 })
 
@@ -496,22 +536,19 @@ test('updates applicant details and adds a note or résumé', async () => {
 test('manages organization and staff and shows recruiter settings', async () => {
   const refresh = vi.fn()
   render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={['/settings?section=organization']}>
       <SettingsPage me={me} token="test" refresh={refresh} />
     </MemoryRouter>,
   )
-  await screen.findByRole('heading', { name: 'Invite staff' })
-  fireEvent.change(screen.getByLabelText('Email address'), {
-    target: { value: 'new@example.com' },
-  })
-  click('Send invitation')
-  await screen.findByText('Invitation recorded.')
+  await screen.findByRole('heading', { name: 'Join codes' })
+  click('Generate join code')
+  await screen.findByDisplayValue('demo-code')
   click('Save organization')
   await screen.findByText('Organization saved.')
   click('Save role')
   await screen.findByText('Role saved.')
-  click(/Revoke access for/)
-  await waitFor(() => expect(refresh).toHaveBeenCalledTimes(4))
+  click(/Remove second@example.com/)
+  await waitFor(() => expect(refresh).toHaveBeenCalledTimes(3))
   cleanup()
   const recruiter: Me = { ...me, member: { ...me.member, role: 'recruiter' } }
   render(
@@ -519,9 +556,117 @@ test('manages organization and staff and shows recruiter settings', async () => 
       <SettingsPage me={recruiter} token="test" refresh={refresh} />
     </MemoryRouter>,
   )
-  expect(screen.getByText('Recruiter')).toBeTruthy()
-  expect(screen.queryByText('Invite staff')).toBeNull()
+  expect(screen.getByText('Role: Recruiter')).toBeTruthy()
+  expect(screen.queryByText('Join codes')).toBeNull()
 })
+
+test('shows subscription pricing and keeps purchases disabled', () => {
+  render(
+    <MemoryRouter initialEntries={['/settings?section=subscription']}>
+      <SettingsPage me={me} token="test" refresh={vi.fn()} />
+    </MemoryRouter>,
+  )
+  expect(screen.getByText('$10')).toBeTruthy()
+  expect(screen.getByText('$48 every six months')).toBeTruthy()
+  expect(screen.getByText('$72 per year')).toBeTruthy()
+  expect(
+    screen.getByRole<HTMLButtonElement>('button', { name: 'Choose Yearly' })
+      .disabled,
+  ).toBe(true)
+  expect(send).not.toHaveBeenCalled()
+})
+
+test('verifies a new email through the signup and resend forms', async () => {
+  const client = { auth } as unknown as SupabaseClient
+  render(
+    <MemoryRouter>
+      <SignUp client={client} />
+    </MemoryRouter>,
+  )
+  fireEvent.change(screen.getByLabelText('Work email'), {
+    target: { value: 'signup@example.com' },
+  })
+  fireEvent.change(screen.getByLabelText('Password'), {
+    target: { value: 'synthetic-password' },
+  })
+  click(/^Sign up$/)
+  await screen.findByRole('heading', { name: 'Verify your email' })
+  click('Resend code')
+  await screen.findByText(/new code has been requested/)
+  fireEvent.change(screen.getByLabelText('Verification code'), {
+    target: { value: '123456' },
+  })
+  click('Verify email')
+  await waitFor(() =>
+    expect(auth.setSession).toHaveBeenCalledWith({
+      access_token: 'verified',
+      refresh_token: 'refresh',
+    }),
+  )
+  click('Use a different email')
+  expect(
+    screen.getByRole('heading', { name: 'Create an account' }),
+  ).toBeTruthy()
+})
+
+test('allows a pending account to use profile settings and submit a verified join request', async () => {
+  auth.initial = auth.active
+  const unaffiliated = {
+    ...me,
+    member: null,
+    organization: null,
+    subscription: null,
+    join_requests: [{ id: 'pending', state: 'pending', requested_at: time }],
+  }
+  send.mockImplementation((url, init) =>
+    url === '/api/me'
+      ? Promise.resolve(response(unaffiliated))
+      : standard(url, init),
+  )
+  render(<App />)
+  await screen.findByRole('heading', { name: 'Set up your workspace' })
+  expect(screen.getByText(/awaiting approval/)).toBeTruthy()
+  fireEvent.change(screen.getByLabelText('Join code'), {
+    target: { value: 'synthetic-code' },
+  })
+  click('Request to join')
+  await screen.findByText('Join request sent.')
+  click('Save profile')
+  await screen.findByText('Profile saved.')
+  fireEvent.change(screen.getByLabelText('New email'), {
+    target: { value: 'updated@example.com' },
+  })
+  click('Request email change')
+  await screen.findByText(/Follow the confirmation instructions/)
+  expect(
+    screen.getByText('Current verified email: staff@example.com'),
+  ).toBeTruthy()
+  click('Check request status')
+  fireEvent.change(screen.getByLabelText('Organization name'), {
+    target: { value: 'New Studio' },
+  })
+  click('Create organization')
+  await waitFor(() =>
+    expect(send).toHaveBeenCalledWith(
+      '/api/organizations',
+      expect.objectContaining({ method: 'POST' }),
+    ),
+  )
+})
+
+test.each(['error=access_denied', 'code=missing-verifier'])(
+  'shows a failed auth callback while signed in (%s)',
+  async (query) => {
+    auth.initial = auth.active
+    window.history.replaceState({}, '', `/auth/callback?${query}`)
+    render(<App />)
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'could not be completed',
+    )
+    expect(window.location.search).toBe('')
+    expect(screen.getByRole('link', { name: 'Back to settings' })).toBeTruthy()
+  },
+)
 
 test('shows an empty dashboard and handles JSON, authorization, and loading states', async () => {
   send.mockResolvedValueOnce(

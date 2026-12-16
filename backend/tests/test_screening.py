@@ -15,13 +15,15 @@ from backend.openrouter import OpenRouter
 from backend.screening_evidence import validate_assessment
 from backend.screening_models import ScreeningRun, Status
 from backend.screening_worker import RunModel, Worker, claim_one
+from backend.staff_models import Organization
+from backend.subscriptions import GRACE
 from docx import Document
 from pilot_helpers import CONTACT, OUTSIDER, A, R, make_job
 from pydantic import SecretStr, ValidationError
 from screening_agent.assessment import Assessment
 from sqlalchemy import select
 
-from backend import ai_quota, screening_worker
+from backend import ai_quota, recruitment_access, screening, screening_worker, seed
 
 FACT = {"evidence_ids": ["r4"]}
 FINDINGS = {
@@ -118,6 +120,47 @@ def save_candidate(client, *, opted_in=True, job=None):
     )
     assert response.status_code == 201, response.text
     return job, response.json()
+
+
+def test_lockout_blocks_queued_work_but_allows_eligible_claim_to_finish(pilot, monkeypatch):
+    client, worker, _, payloads = setup_worker(pilot)
+    _, running = save_candidate(client)
+    _, queued = save_candidate(client)
+    org_id = client.get("/api/me", headers=A).json()["organization"]["id"]
+    clock = utcnow() + timedelta(seconds=1)
+    lockout = clock + timedelta(seconds=2)
+    for module in (recruitment_access, screening, screening_worker, seed):
+        monkeypatch.setattr(module, "utcnow", lambda: clock)
+    with worker.factory.begin() as db:
+        org = db.get_one(Organization, org_id)
+        org.subscription_expires_at = lockout - GRACE
+
+    original = worker.router.post
+
+    def cross_lockout(url, **kwargs):
+        nonlocal clock
+        clock = lockout
+        return original(url, **kwargs)
+
+    worker.router.post = cross_lockout
+    assert worker.process_one(application_id=running["id"])
+    assert len(payloads) == 3
+    assert not worker.process_one(application_id=queued["id"])
+    path = f"/api/applications/{running['id']}/screening"
+    assert client.get(path, headers=R).status_code == 403
+    assert client.get("/api/screening/executions", headers=A).status_code == 403
+    with worker.factory.begin() as db:
+        run = db.scalars(
+            select(ScreeningRun).where(ScreeningRun.application_id == running["id"])
+        ).one()
+        assert run.status == Status.COMPLETED
+        assert db.get_one(Application, queued["id"]).screening_pending
+        db.get_one(Application, queued["id"]).ai_screening = False
+        clock += timedelta(days=8)
+        seed.renew_monthly(db, db.get_one(Organization, org_id))
+    assert worker.process_one(application_id=queued["id"])
+    assert len(payloads) == 3
+    assert client.get(path, headers=R).json()["runs"][0]["status"] == Status.COMPLETED
 
 
 def test_screening_graph_and_freshness(pilot):

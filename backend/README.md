@@ -1,3 +1,3 @@
 # Strawcas HR backend
 
-Run the API and Vite together from the repository root with `npm run dev`. Setup, configuration, and checks are documented in [the pilot status](../docs/STATUS.md).
+Run the API, Vite, and the screening worker from the repository root with `npm run dev`. See [development setup](../docs/STATUS.md#local-setup) for Supabase Auth configuration, migrations and test subscriptions.

@@ -28,22 +28,38 @@ const contact = (name: string, email: string) => ({
   phone: '5550100',
 })
 
-async function stubAuth(page: Page) {
+async function stubAuth(page: Page, googleEmail?: string) {
   await page.route('**/auth/v1/**', async (route) => {
     const request = route.request()
     const path = new URL(request.url()).pathname
     const email =
       request.headers().authorization?.replace('Bearer pilot:', '') ??
       'admin@example.com'
-    if (path.endsWith('/token')) {
-      const login: { email: string } = request.postDataJSON()
+    if (path.endsWith('/authorize') && googleEmail) {
+      const params = new URL(request.url()).searchParams
+      expect(params.get('provider')).toBe('google')
+      expect(params.get('redirect_to')).toBe(`${local}/auth/callback`)
+      expect(params.get('code_challenge')).toBeTruthy()
+      await route.fulfill({
+        status: 302,
+        headers: { location: `${local}/auth/callback?code=offline-code` },
+      })
+    } else if (path.endsWith('/token')) {
+      const login: {
+        email?: string
+        auth_code?: string
+        code_verifier?: string
+      } = request.postDataJSON()
+      const account = login.auth_code ? googleEmail : login.email
+      if (login.auth_code) expect(login.code_verifier).toBeTruthy()
+      if (!account) throw new Error('Offline sign-in requires a fixture email.')
       await route.fulfill({
         json: {
-          access_token: token(login.email),
-          refresh_token: `refresh-${login.email}`,
+          access_token: token(account),
+          refresh_token: `refresh-${account}`,
           token_type: 'bearer',
           expires_in: 3600,
-          user: issuer(login.email),
+          user: issuer(account),
         },
       })
     } else if (path.endsWith('/user'))
@@ -51,6 +67,54 @@ async function stubAuth(page: Page) {
     else await route.fulfill({ status: 204 })
   })
 }
+
+test('Google callback returns a member to the workspace and lets a new account create an organization', async ({
+  page,
+  browser,
+}) => {
+  await stubAuth(page, 'admin@example.com')
+  await page.goto('/sign-in')
+  await page.getByRole('button', { name: 'Continue with Google' }).click()
+  await expect(
+    page.getByRole('heading', { name: 'Recruitment overview' }),
+  ).toBeVisible()
+  await expect(page.locator('.organization')).toHaveText('Studio People')
+
+  const newcomer = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+  })
+  await stubAuth(newcomer, 'google-new@example.com')
+  await newcomer.goto(`${local}/sign-up`)
+  await newcomer.getByRole('button', { name: 'Sign up with Google' }).focus()
+  await expect(
+    newcomer.getByRole('button', { name: 'Sign up with Google' }),
+  ).toBeFocused()
+  await newcomer.keyboard.press('Enter')
+  await newcomer.getByLabel('Organization name').fill('New Studio')
+  await newcomer.getByRole('button', { name: 'Create organization' }).click()
+  await expect(
+    newcomer.getByRole('heading', { name: 'Subscription' }),
+  ).toBeVisible()
+  await expect(
+    newcomer.getByRole('button', { name: 'Choose Monthly' }),
+  ).toBeDisabled()
+  await expect(
+    newcomer.getByRole('link', { name: 'Jobs', exact: true }),
+  ).toHaveCount(0)
+  await newcomer
+    .getByRole('link', { name: 'Organization', exact: true })
+    .click()
+  await expect(newcomer.getByText('Management account · Admin')).toBeVisible()
+  await newcomer.getByLabel('Organization name').fill('Renamed Studio')
+  await newcomer.getByRole('button', { name: 'Save organization' }).click()
+  await expect(newcomer.locator('.organization')).toHaveText('Renamed Studio')
+  await newcomer.getByRole('button', { name: 'Generate join code' }).click()
+  await expect(newcomer.getByLabel('New join code')).not.toHaveValue('')
+  expect(
+    await newcomer.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(390)
+  await newcomer.close()
+})
 
 async function signIn(page: Page, email: string) {
   await stubAuth(page)
@@ -69,7 +133,7 @@ async function fillApplicant(page: Page, name: string, email: string) {
   await page.getByLabel('Phone number').fill('5550100')
 }
 
-test('staff invitations, intake, correction, and organization isolation', async ({
+test('staff approval, intake, correction, and organization isolation', async ({
   page,
   browser,
   request,
@@ -77,42 +141,67 @@ test('staff invitations, intake, correction, and organization isolation', async 
   test.setTimeout(60_000)
   await signIn(page, 'admin@example.com')
   await page.getByRole('link', { name: 'Settings' }).click()
-  await page.getByLabel('Email address').fill('invited@example.com')
-  await page
-    .getByRole('combobox', { name: 'Role', exact: true })
-    .selectOption('admin', { timeout: 5000 })
-  await page.getByRole('button', { name: 'Send invitation' }).click()
-  await expect(
-    page.getByRole('status').filter({ hasText: 'Invitation recorded' }),
-  ).toBeVisible()
+  await page.getByRole('link', { name: 'Organization', exact: true }).click()
+  await page.getByRole('button', { name: 'Generate join code' }).click()
+  const code = await page.getByLabel('New join code').inputValue()
 
   const recruiter = await browser.newPage()
   await stubAuth(recruiter)
-  const invite = new URLSearchParams({
-    access_token: token('invited@example.com'),
-    refresh_token: 'fake',
-    expires_in: '3600',
-    token_type: 'bearer',
-    type: 'invite',
-  })
-  await recruiter.goto(`${local}/accept-invite#${invite}`)
-  await recruiter.getByLabel('Create a password').fill(password)
-  await recruiter.getByRole('button', { name: 'Accept invitation' }).click()
+  await recruiter.goto(`${local}/sign-up`)
+  await recruiter.getByLabel('Work email').fill('invited@example.com')
+  await recruiter.getByLabel('Password', { exact: true }).fill(password)
+  await recruiter.getByRole('button', { name: 'Sign up', exact: true }).click()
+  await recruiter.getByRole('button', { name: 'Resend code' }).click()
+  await expect(recruiter.getByText(/new code has been requested/)).toBeVisible()
+  await recruiter.getByLabel('Verification code').fill('000000')
+  await recruiter.getByRole('button', { name: 'Verify email' }).click()
+  await expect(recruiter.getByRole('alert')).toContainText('invalid or expired')
+  await recruiter.getByLabel('Verification code').fill('123456')
+  await recruiter.getByRole('button', { name: 'Verify email' }).click()
   await expect(
-    recruiter.getByRole('heading', { name: 'Recruitment overview' }),
+    recruiter.getByRole('heading', { name: 'Set up your workspace' }),
   ).toBeVisible()
-  await recruiter.getByRole('link', { name: 'Settings' }).click()
+  await recruiter.getByLabel('Name', { exact: true }).fill('Invited Recruiter')
+  await recruiter.getByRole('button', { name: 'Save profile' }).click()
+  await recruiter.getByLabel('Join code', { exact: true }).fill(code)
+  await recruiter.getByRole('button', { name: 'Request to join' }).click()
+  await expect(recruiter.getByText(/awaiting approval/)).toBeVisible()
   await expect(
-    recruiter.getByRole('heading', { name: 'Account' }),
+    recruiter.getByRole('link', { name: 'Organization', exact: true }),
+  ).toHaveCount(0)
+  await page.getByRole('button', { name: 'Refresh requests' }).click()
+  await expect(
+    page.getByText('invited@example.com', { exact: true }),
+  ).toBeVisible()
+  await page.getByRole('button', { name: 'Decline Invited Recruiter' }).click()
+  await expect(
+    page.getByRole('button', { name: 'Decline Invited Recruiter' }),
+  ).toHaveCount(0)
+  await recruiter.getByRole('button', { name: 'Check request status' }).click()
+  await expect(recruiter.getByText(/declined your join request/)).toBeVisible()
+  await recruiter.getByRole('button', { name: 'Request to join' }).click()
+  await expect(recruiter.getByText(/awaiting approval/)).toBeVisible()
+  await page.getByRole('button', { name: 'Refresh requests' }).click()
+  await page.getByRole('button', { name: 'Approve Invited Recruiter' }).click()
+  await expect(
+    page.getByRole('button', { name: 'Approve Invited Recruiter' }),
+  ).toHaveCount(0)
+  await recruiter.getByRole('button', { name: 'Check request status' }).click()
+  await expect(recruiter.getByText('Role: No role')).toBeVisible()
+  await recruiter
+    .getByRole('link', { name: 'Organization', exact: true })
+    .click()
+  await expect(
+    recruiter.getByRole('heading', { name: 'Members' }),
   ).toBeVisible()
   await expect(
-    recruiter.getByRole('heading', { name: 'Invite staff' }),
-  ).toBeVisible()
+    recruiter.getByRole('button', { name: 'Generate join code' }),
+  ).toHaveCount(0)
   const invitedStaff = page
     .getByRole('listitem')
     .filter({ hasText: 'invited@example.com' })
   await invitedStaff
-    .getByLabel('Role for invited@example.com')
+    .getByLabel('Role for Invited Recruiter')
     .selectOption('recruiter')
   const roleSaved = page.waitForResponse(
     (response) =>
@@ -123,11 +212,8 @@ test('staff invitations, intake, correction, and organization isolation', async 
   expect((await roleSaved).ok()).toBe(true)
   await recruiter.reload()
   await expect(
-    recruiter.getByRole('heading', { name: 'Account' }),
+    recruiter.getByRole('link', { name: 'Jobs', exact: true }),
   ).toBeVisible()
-  await expect(
-    recruiter.getByRole('heading', { name: 'Invite staff' }),
-  ).toHaveCount(0)
 
   await recruiter.getByRole('link', { name: 'Jobs' }).click()
   await recruiter.getByRole('link', { name: 'New job' }).click()
@@ -369,14 +455,132 @@ test('staff invitations, intake, correction, and organization isolation', async 
   await expect(
     recruiter.getByRole('heading', { name: 'Recruitment overview' }),
   ).toBeVisible()
-  await page
-    .getByRole('button', { name: 'Revoke access for invited@example.com' })
-    .click()
-  await expect(page.getByText('revoked', { exact: true })).toBeVisible()
-  await recruiter.getByRole('link', { name: 'Jobs', exact: true }).click()
-  await expect(recruiter.getByRole('alert')).toContainText('active staff')
+  await page.getByRole('button', { name: 'Remove Invited Recruiter' }).click()
+  await expect(
+    page.getByText('invited@example.com', { exact: true }),
+  ).toHaveCount(0)
+  await recruiter.goto('/jobs')
+  await expect(
+    recruiter.getByRole('heading', { name: 'Set up your workspace' }),
+  ).toBeVisible()
   await anonymous.close()
   await recruiter.close()
+})
+
+test('Viewer sees scoped recruitment and loses it at the grace deadline', async ({
+  page,
+  request,
+}) => {
+  const admin = headers('admin@example.com')
+  const recruiter = headers('recruiter@example.com')
+  const email = 'browser-viewer@example.com'
+  const viewer = headers(email)
+  const field = { ...jobFields, title: 'Viewer scope coordinator' }
+  const owned = await (
+    await request.post('/api/jobs', { headers: recruiter, data: field })
+  ).json()
+  const hidden = await (
+    await request.post('/api/jobs', {
+      headers: admin,
+      data: { ...field, title: 'Hidden admin posting' },
+    })
+  ).json()
+  await request.post(`/api/jobs/${owned.id}/publication/publish`, {
+    headers: recruiter,
+  })
+  const application = await request.post(`/api/jobs/${owned.id}/applications`, {
+    headers: recruiter,
+    multipart: {
+      ...contact('Scoped Viewer Applicant', 'viewer-scope@example.com'),
+      source: 'Referral',
+    },
+  })
+  expect(application.status()).toBe(201)
+  const { code } = await (
+    await request.post('/api/settings/join-codes', { headers: admin })
+  ).json()
+  await request.patch('/api/me/profile', {
+    headers: viewer,
+    data: { name: 'Browser Viewer' },
+  })
+  const pending = await (
+    await request.post('/api/join-requests', {
+      headers: viewer,
+      data: { code },
+    })
+  ).json()
+  const approved = await request.post(
+    `/api/settings/join-requests/${pending.id}/approved`,
+    { headers: admin },
+  )
+  expect(approved.status()).toBe(204)
+  const current = await (
+    await request.get('/api/me', { headers: viewer })
+  ).json()
+  const path = `/api/settings/staff/${current.member.id}`
+  await request.patch(path, { headers: admin, data: { role: 'viewer' } })
+  await signIn(page, email)
+  await page.getByRole('link', { name: 'Jobs', exact: true }).click()
+  await expect(page.getByText('No jobs in this view.')).toBeVisible()
+  const selected = await (
+    await request.get('/api/me', { headers: recruiter })
+  ).json()
+  await request.put(`${path}/recruiters`, {
+    headers: admin,
+    data: { recruiter_ids: [selected.member.id] },
+  })
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect(
+    page.getByRole('link', { name: /Viewer scope coordinator/ }),
+  ).toBeVisible()
+  await expect(
+    page.getByRole('link', { name: /Hidden admin posting/ }),
+  ).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'New job' })).toHaveCount(0)
+  await page.getByRole('link', { name: /Viewer scope coordinator/ }).click()
+  await expect(
+    page.getByRole('heading', { name: 'Recruitment pipeline' }),
+  ).toBeVisible()
+  await expect(
+    page.getByRole('button', { name: 'Configure stages' }),
+  ).toHaveCount(0)
+  await page.getByRole('link', { name: 'Scoped Viewer Applicant' }).click()
+  await expect(
+    page.getByRole('heading', { name: 'Scoped Viewer Applicant' }),
+  ).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Add note' })).toHaveCount(0)
+  expect(
+    (await request.get(`/api/jobs/${hidden.id}`, { headers: viewer })).status(),
+  ).toBe(404)
+
+  const lockAt = Date.now() + 2200
+  await page.route('**/api/me', async (route) => {
+    const response = await route.fetch()
+    const account = await response.json()
+    await route.fulfill({
+      response,
+      json: {
+        ...account,
+        server_time: new Date().toISOString(),
+        subscription: {
+          ...account.subscription,
+          state: Date.now() < lockAt ? 'grace' : 'locked',
+          locked_at: new Date(lockAt).toISOString(),
+        },
+      },
+    })
+  })
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect(page.getByRole('link', { name: 'Review renewal' })).toBeVisible()
+  await expect(
+    page.getByRole('heading', { name: 'Scoped Viewer Applicant' }),
+  ).toHaveCount(0)
+  await expect(
+    page.getByRole('link', { name: 'View subscription' }),
+  ).toBeVisible()
+  await expect(
+    page.getByRole('link', { name: 'Jobs', exact: true }),
+  ).toHaveCount(0)
 })
 
 test('workspace and public status fit a narrow viewport and keep keyboard focus visible', async ({

@@ -4,9 +4,10 @@ from dataclasses import dataclass
 from typing import Protocol
 
 import httpx
+from pydantic import BaseModel, ValidationError
 
 from backend.config import Settings
-from backend.errors import Problem, conflict
+from backend.errors import Problem
 
 
 @dataclass(frozen=True)
@@ -15,9 +16,16 @@ class Identity:
     email: str
 
 
+class AuthSession(BaseModel):
+    access_token: str
+    refresh_token: str
+
+
 class Auth(Protocol):
     def identity(self, token: str) -> Identity: ...
-    def invite(self, email: str, nonce: str) -> str: ...
+    def signup(self, email: str, password: str) -> None: ...
+    def resend(self, email: str) -> None: ...
+    def verify(self, email: str, code: str) -> AuthSession: ...
 
 
 def publishable(key: str) -> str:
@@ -76,49 +84,37 @@ class SupabaseAuth:
             raise Problem(403, "Verify your staff email to continue.")
         return Identity(user["id"], user["email"].strip().lower())
 
-    @staticmethod
-    def reconcile(user: dict[str, object], email: str, nonce: str) -> str:
-        metadata = user.get("user_metadata")
-        user_id = user.get("id")
-        if (
-            str(user.get("email", "")).lower() != email
-            or not isinstance(user_id, str)
-            or not isinstance(metadata, dict)
-            or metadata.get("strawcas_invitation") != nonce
-        ):
-            raise conflict("This staff account cannot be assigned to the organization.")
-        return user_id
+    def send_signup(self, path: str, payload: dict[str, object]) -> httpx.Response:
+        key = publishable(self.settings.supabase_publishable_key)
+        response = self.request("POST", path, key, bearer=key, payload=payload)
+        if response.status_code == 429:
+            raise Problem(429, "Too many verification attempts. Wait before trying again.")
+        if response.is_server_error:
+            raise Problem(503, "Email verification is temporarily unavailable. Please try again.")
+        return response
 
-    def invite(self, email: str, nonce: str) -> str:
-        key = self.settings.supabase_service_role_key
-        page = 1
-        while True:
-            result = self.request(
-                "GET",
-                "/admin/users",
-                key,
-                bearer=key,
-                params={"page": page, "per_page": 100},
-            )
-            if result.is_error:
-                raise Problem(503, "The invitation could not be reconciled.")
-            users = result.json().get("users", [])
-            for user in users:
-                if user.get("email", "").lower() == email:
-                    return self.reconcile(user, email, nonce)
-            if len(users) < 100:
-                break
-            page += 1
-        response = self.request(
-            "POST",
-            "/invite",
-            key,
-            bearer=key,
-            params={"redirect_to": f"{self.settings.app_origin.rstrip('/')}/accept-invite"},
-            payload={"email": email, "data": {"strawcas_invitation": nonce}},
-        )
-        if response.is_success:
-            return self.reconcile(response.json(), email, nonce)
-        if response.status_code in (409, 422):
-            raise conflict("This staff account cannot be assigned to the organization.")
-        raise Problem(503, "The invitation could not be sent. Please retry.")
+    def signup(self, email: str, password: str) -> None:
+        response = self.send_signup("/signup", {"email": email, "password": password})
+        if response.is_error:
+            code = response.json().get("error_code")
+            if code in {"user_already_exists", "email_exists"}:
+                return
+            if code == "weak_password":
+                raise Problem(422, "Choose a stronger password and try again.")
+            raise Problem(503, "Signup is temporarily unavailable. Please try again.")
+
+    def resend(self, email: str) -> None:
+        response = self.send_signup("/resend", {"email": email, "type": "signup"})
+        if response.is_error:
+            code = response.json().get("error_code")
+            if code not in {"user_not_found", "email_exists", "user_already_exists"}:
+                raise Problem(503, "The code could not be sent. Please try again.")
+
+    def verify(self, email: str, code: str) -> AuthSession:
+        response = self.send_signup("/verify", {"email": email, "token": code, "type": "signup"})
+        if response.is_error:
+            raise Problem(422, "The verification code is invalid or expired.")
+        try:
+            return AuthSession.model_validate_json(response.content)
+        except ValidationError:
+            raise Problem(503, "Email verification is temporarily unavailable.") from None

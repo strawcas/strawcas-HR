@@ -11,7 +11,6 @@ from backend.documents import retry_cleanup
 from backend.errors import Problem
 from backend.seed import populate, setup
 from backend.storage import SupabaseStorage
-from backend.supabase_auth import SupabaseAuth
 
 
 def development_target(settings: Settings) -> URL:
@@ -44,20 +43,18 @@ def development_target(settings: Settings) -> URL:
     return url
 
 
-def run(action: str, settings: Settings) -> str:
+def run(action: str, settings: Settings, *, renew: bool = False) -> str:
     development_target(settings)
     email = ""
     if action == "setup":
-        if not settings.supabase_service_role_key:
-            raise ValueError("Set the development Supabase service role key before provisioning.")
         try:
             email = TypeAdapter(EmailStr).validate_python(settings.dev_admin_email).lower()
         except ValidationError:
             raise ValueError("Set DEV_ADMIN_EMAIL to the designated staff test inbox.") from None
     with Session(engine_for(settings.database_url), expire_on_commit=False) as db:
         if action == "setup":
-            member = setup(db, settings, SupabaseAuth(settings), email)
-            return f"Development administrator membership is {member.state}."
+            setup(db, settings, email, renew=renew)
+            return "The development organization is linked to its Monthly test subscription."
         if action == "seed":
             populate(db, settings.dev_supabase_project_ref)
             return "Synthetic recruitment data is ready."
@@ -70,9 +67,14 @@ def run(action: str, settings: Settings) -> str:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=("setup", "seed", "cleanup"))
+    parser.add_argument(
+        "--renew", action="store_true", help="Extend the development Monthly test subscription."
+    )
     args = parser.parse_args()
+    if args.renew and args.action != "setup":
+        parser.error("--renew requires setup.")
     try:
-        print(run(args.action, Settings()))
+        print(run(args.action, Settings(), renew=args.renew))
     except (Problem, ValueError) as error:
         detail = error.detail if isinstance(error, Problem) else str(error)
         parser.exit(1, f"{detail}\n")

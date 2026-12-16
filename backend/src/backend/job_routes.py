@@ -4,7 +4,7 @@ from fastapi import APIRouter
 from pydantic import AwareDatetime, BaseModel, ConfigDict, StringConstraints
 
 from backend.db import utcnow
-from backend.dependencies import Db, Staff
+from backend.dependencies import Db, Recruitment, RecruitmentWriter
 from backend.job_models import Job, Publication, StageKind
 from backend.jobs import get_job, is_open, list_jobs, public_job, publish_or_close, save_job, stages
 from backend.staff_routes import EventView, Name, events
@@ -43,20 +43,20 @@ class JobDetail(JobView):
 
 
 @router.get("/jobs", response_model=list[JobView])
-def jobs(db: Db, actor: Staff, active: bool = False) -> list[Job]:
-    rows = list_jobs(db, actor.organization_id)
+def jobs(db: Db, actor: Recruitment, active: bool = False) -> list[Job]:
+    rows = list_jobs(db, actor)
     now = utcnow()
     return [row for row in rows if is_open(row, now)] if active else rows
 
 
 @router.post("/jobs", status_code=201, response_model=JobView)
-def create_job(payload: JobInput, db: Db, actor: Staff) -> Job:
+def create_job(payload: JobInput, db: Db, actor: RecruitmentWriter) -> Job:
     return save_job(db, actor, payload.model_dump(), None)
 
 
 @router.get("/jobs/{job_id}", response_model=JobDetail)
-def detail(job_id: str, db: Db, actor: Staff) -> JobDetail:
-    job = get_job(db, actor.organization_id, job_id)
+def detail(job_id: str, db: Db, actor: Recruitment) -> JobDetail:
+    job = get_job(db, actor, job_id)
     return JobDetail(
         **JobView.model_validate(job).model_dump(),
         stages=[StageView.model_validate(stage) for stage in stages(db, job.id)],
@@ -64,7 +64,7 @@ def detail(job_id: str, db: Db, actor: Staff) -> JobDetail:
 
 
 @router.put("/jobs/{job_id}", response_model=JobView)
-def update_job(job_id: str, payload: JobInput, db: Db, actor: Staff) -> Job:
+def update_job(job_id: str, payload: JobInput, db: Db, actor: RecruitmentWriter) -> Job:
     return save_job(db, actor, payload.model_dump(), job_id)
 
 
@@ -74,7 +74,7 @@ class PublicationView(JobView):
 
 @router.post("/jobs/{job_id}/publication/{action}", response_model=PublicationView)
 def change_publication(
-    job_id: str, action: Literal["publish", "close"], db: Db, actor: Staff
+    job_id: str, action: Literal["publish", "close"], db: Db, actor: RecruitmentWriter
 ) -> PublicationView:
     job = publish_or_close(db, actor, job_id, action)
     return PublicationView(

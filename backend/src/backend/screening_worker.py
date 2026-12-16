@@ -32,7 +32,10 @@ from backend.resumes import Resume
 from backend.screening import context, input_versions, opted_in, reconcile_one
 from backend.screening_evidence import evidence, redact, validate_assessment
 from backend.screening_models import ScreeningRun, Status
+from backend.screening_pause import execution_deadline
+from backend.staff_models import Organization
 from backend.storage import Storage, SupabaseStorage
+from backend.subscriptions import recruiting_organizations
 
 SCREENING_TOOLS = {
     "applicant_information",
@@ -69,20 +72,24 @@ def end(run: ScreeningRun, now: datetime, status: Status, error: str | None = No
     run.claim = None
     run.lease_until = None
     run.finished_at = now if status != Status.PENDING else None
+    if status == Status.PENDING:
+        run.queued_at = now
 
 
 def claim_one(db: Session, now: datetime, application_id: str | None = None) -> ScreeningRun | None:
     query = (
         select(ScreeningRun)
+        .join(Organization, Organization.id == ScreeningRun.organization_id)
         .where(
+            recruiting_organizations(now),
             or_(
                 and_(ScreeningRun.status == Status.PENDING, ScreeningRun.available_at <= now),
                 and_(ScreeningRun.status == Status.RUNNING, ScreeningRun.lease_until <= now),
-            )
+            ),
         )
         .order_by(ScreeningRun.available_at, ScreeningRun.id)
         .limit(1)
-        .with_for_update(skip_locked=True)
+        .with_for_update(of=[ScreeningRun, Organization], skip_locked=True)
     )
     if application_id is not None:
         query = query.where(ScreeningRun.application_id == application_id)
@@ -92,7 +99,7 @@ def claim_one(db: Session, now: datetime, application_id: str | None = None) -> 
     if run.status == Status.RUNNING:
         finish_attempt(run, run.lease_until or now, "interrupted")
     if (
-        now >= run.created_at + timedelta(seconds=config(run, "elapsed_seconds"))
+        now >= execution_deadline(run)
         or run.active_ms >= config(run, "active_seconds") * 1000
         or len(run.attempts) >= config(run, "attempts")
     ):
@@ -126,9 +133,7 @@ class RunModel(OpenRouter):
     def remaining(self, row: ScreeningRun) -> float:
         return min(
             config(row, "active_seconds") - row.active_ms / 1000 - (monotonic() - self.started),
-            (
-                row.created_at + timedelta(seconds=config(row, "elapsed_seconds")) - utcnow()
-            ).total_seconds(),
+            (execution_deadline(row) - utcnow()).total_seconds(),
         )
 
     def complete(
@@ -410,9 +415,7 @@ class Worker:
                     current.assessment = output
             if defer:
                 current.available_at = now + timedelta(seconds=defer)
-                if current.available_at >= current.created_at + timedelta(
-                    seconds=config(current, "elapsed_seconds")
-                ):
+                if current.available_at >= execution_deadline(current):
                     status, error = (
                         Status.FAILED,
                         "Screening exceeded its deadline while waiting for the AI provider.",

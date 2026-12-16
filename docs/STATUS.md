@@ -1,8 +1,16 @@
 # Strawcas HR — Status
 
-The manual ATS pilot is implemented. Organization admins can invite and manage staff. Recruiters can publish jobs, review applications and private résumés, register applicants after publication even when a job is closed or expired, and reopen hiring and rejection decisions. Application history preserves the original decision and records the correction with its actor, time, and destination stage. The dashboard reflects the current stage.
+Staff can sign up with Google or a verified email address and create an organization or request to join one. Organization Admins review join requests and manage members. Recruitment access follows the organization's subscription and each member's role. Recruiters can publish their jobs, review applications and private résumés, register applicants after publication, and correct hiring and rejection decisions. Application history preserves decisions and corrections.
 
-See [the implementation plan](PILOT_PLAN.md) for the verification record.
+See [Account Management](PLAN_ACCOUNT_MANAGEMENT.md) for current acceptance and [the pilot plan](PILOT_PLAN.md) for the original verification record.
+
+## Account Management verification
+
+The isolated source check and frontend build passed from PowerShell with no `.env` file, package operations offline, and Docker unavailable to the suite. The checks passed 141 Python tests, 26 Vitest tests, and 23 Chromium tests. Python coverage was 86.15%, and frontend line coverage was 92.73%.
+
+Disposable PostgreSQL passed 10 tests, including the clean install through migration `0013`, upgrade from `0009`, rollback when legacy management is ambiguous, private-table privileges, concurrent membership approvals, and screening claim recovery after lockout.
+
+The designated development database reached `0013`. The local signup page, Auth configuration, and new API routes responded. Neither designated test identity existed at preflight. The management account's Google signup, the recruiter's email code, secure email changes, and the `straworg` Monthly test subscription and join walkthrough require the interactive session.
 
 ## Local setup
 
@@ -22,24 +30,24 @@ Use `uv sync --inexact` to keep packages installed for the lab notebooks in the 
 Use an existing designated development project and synthetic data. Keep local settings in the root `.env`. If you already have a file, use [.env.example](../.env.example) as a reference when adding settings.
 
 - Set `DATABASE_URL` to the project's direct PostgreSQL connection or session pooler connection. Use the database owner for migrations and development. The migration chain enables row-level security on the pilot tables with no client access policies. The backend accesses PostgreSQL through its own connection.
-- Set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` (a publishable key or legacy anon JWT), and the server-only `SUPABASE_SERVICE_ROLE_KEY`. The server key needs access to Auth admin invitations and user lookup, and to private Storage bucket metadata and object upload, download, and deletion.
-- Disable new user signups in Supabase Auth and enable email/password sign-in. Set the Site URL to `APP_ORIGIN` and allow the exact invitation redirect `http://localhost:5173/accept-invite` when using the default origin. The invitation email should link to Supabase's confirmation URL so it can verify the invite and redirect with the authenticated session.
+- Set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` (a publishable key or legacy anon JWT), and the server-only `SUPABASE_SERVICE_ROLE_KEY` for private Storage.
+- Enable signup, password sign-in, email confirmation, secure email changes, and the Google provider in Supabase Auth. Allow the exact `/auth/callback` redirect for each app origin, including `http://localhost:5173/auth/callback` for local development. Use the Supabase callback shown in the Google provider settings for the OAuth client in Google Cloud.
+- Use the configured Hostinger SMTP sender `no-reply@strawcas.online` in Supabase Auth. Keep `{{ .Token }}` in the Confirm Signup template, set the code length to six digits and expiry to 600 seconds, and retain both confirmation messages for secure email changes.
 - Set `SUPABASE_BUCKET=pilot-resumes` for the approved development bucket. It is private and accepts PDF and DOCX up to 10 MiB. Keep anonymous and ordinary authenticated Storage access disabled. The application checks the bucket's privacy before uploads and serves authorized staff downloads as attachments.
 - Set `DEV_SUPABASE_PROJECT_REF`, `DEV_DATABASE_HOST`, `DEV_DATABASE_USER`, and `DEV_DATABASE_NAME` to the approved development target. Setup, seed, and cleanup validate the project identity and database target before opening a connection.
 
 ### Test staff inboxes
 
-Keep the designated addresses in the ignored root `.env`. `TEST_ADMIN_EMAIL` receives the first organization-admin invitation. Use that same address for `DEV_ADMIN_EMAIL` when invoking `npm run setup:dev`. `TEST_RECRUITER_EMAIL` receives the staff invitation after the admin has joined. Accept each invitation manually in its own browser session, set a test password, and confirm the workspace opens. Keep applicant records and résumés synthetic.
+Use the designated [Account Management test accounts](ACCOUNT_MANAGEMENT.md#live-verification) in separate browser sessions. The developer handles Gmail and interactive Google sign-in. Keep candidate records and résumés synthetic.
 
 ```powershell
 npm run db:migrate
-npm run setup:dev
 npm run dev
 ```
 
-Open `http://localhost:5173`. Accept the first admin invitation from the test inbox, set a password, and enter the workspace. In another PowerShell session, run `npm run seed` to populate the synthetic jobs, applications, notes, and history. Setup preserves existing organizations and memberships. Seed uses stable sample keys so reruns preserve existing records and recruiter changes.
+Use the management test account to create `straworg` or rename its existing test organization. Set `DEV_ORGANIZATION_NAME=straworg` and `DEV_ADMIN_EMAIL` to the management test address in the ignored root `.env`. Run `npm run setup:dev` in another PowerShell terminal. The command checks the designated development target and links the existing verified management account's organization to a 30-day Monthly test subscription. Use `npm run setup:dev -- --renew` when you want to extend that test term. Use `npm run seed` to add synthetic records. Rerunning seed preserves existing sample records and recruiter changes.
 
-Repeating setup or invitation creation reuses the existing invitation. To recover an expired invitation in development, issue a fresh sign-in link for the same user through Supabase Auth and preserve their provider user ID.
+Generate a join code from **Settings → Organization** and submit it from the recruiter account. Approve the pending request and grant the Recruiter role. The migration preserves previously active test memberships. If the recruiter fixture is already a member, agree on a scoped adjustment before replaying the join flow.
 
 The Vite proxy serves `/api/health` at `http://localhost:5173/api/health`. Use Ctrl+C in the development command's terminal to stop Vite and FastAPI. The public rate limit uses the server's socket peer address. On the local Vite proxy all submissions share the local proxy address, and the pilot does not trust client-supplied forwarding headers. Tune `SUBMISSION_LIMIT` and `SUBMISSION_WINDOW_SECONDS` for local testing.
 
@@ -65,7 +73,7 @@ If the preview lists any documents, also pass `--document-manifest "$env:USERPRO
 
 The final offline run passed 13 pytest tests, 10 Vitest tests, and 3 Playwright tests. The 3 PostgreSQL integration tests passed, and the migration command reached Alembic revision `0005` on an empty disposable database. Backend coverage reached 91.3%. Frontend line coverage reached 95.8%. The development smoke check used an isolated SQLite override and confirmed that the Vite health proxy responded and both processes stopped.
 
-### Supabase live verification
+### Pilot Supabase live verification
 
 The developer designated the project for development, approved the privacy notice, and configured a publishable key and two test inboxes. Alembic reached revision `0005` on the hosted PostgreSQL database. All eight pilot tables have row-level security enabled.
 
