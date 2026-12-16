@@ -10,7 +10,9 @@ The isolated source check and frontend build passed from PowerShell with no `.en
 
 Disposable PostgreSQL passed 10 tests, including the clean install through migration `0013`, upgrade from `0009`, rollback when legacy management is ambiguous, private-table privileges, concurrent membership approvals, and screening claim recovery after lockout.
 
-The designated development database reached `0013`. The local signup page, Auth configuration, and new API routes responded. The management test account completed Google signup and created an organization. The development check confirmed its verified Google identity and active management Admin membership. The test organization was named `straworg` and its Monthly subscription is active through January 15, 2027 at 16:15 UTC. The recruiter's email code, matching-account Google sign-in, secure email changes, and the join walkthrough are pending.
+The designated development database reached `0013`. The local signup page, Auth configuration, and new API routes responded. Both test accounts signed up with Google. The verified management account created `straworg`, and its Monthly test subscription is active through January 15, 2027 at 16:15 UTC.
+
+In separate browser sessions, the recruiter submitted a join code, waited for Admin approval, and joined with no role. Database and audit checks confirmed the pending request, membership creation, and later Recruiter role assignment. The recruiter published **Account Management Test**, registered a synthetic applicant, and moved the applicant to Screening. The public detail endpoint returned `200`. Live email-code delivery, expiry and reuse, secure email changes, and matching-account Google linking remain pending.
 
 ## Local setup
 

@@ -127,5 +127,5 @@ The developer handles Gmail interactions, including any email verification, and 
 
 ### Verification Coverage
 
-- [ ] In the designated development environment, `straworg` has an active Monthly test subscription. The designated management account generates a code, the designated recruiter account submits a request, and the management account approves it. The recruiter's access changes from pending, to a member with no role, to a Recruiter who can manage their own postings and applicants once assigned the role.
+- [x] In the designated development environment, `straworg` has an active Monthly test subscription. The designated management account generates a code, the designated recruiter account submits a request, and the management account approves it. The recruiter's access changes from pending, to a member with no role, to a Recruiter who can manage their own postings and applicants once assigned the role.
 - [ ] Offline verification uses synthetic data and stubbed external services. It covers a second Recruiter and a Viewer with scoped access, management account protections, and the transition from active through grace, lockout, and renewal using test subscription records. Live email verification uses the designated inboxes with the developer handling Gmail.
