@@ -16,7 +16,9 @@ In separate browser sessions, the recruiter submitted a join code, waited for Ad
 
 The app rejected the first signup code 10 minutes and 13 seconds after issuance. The replacement code verified the same account and signed the developer in to Settings. Signing in with Google linked both identities to that account and preserved the profile and original management Admin membership in `link-test-org`. The developer returned to the Subscription tab for this unsubscribed organization.
 
-The original email stayed active after the first confirmation. The second confirmation updated the verified account and membership email to the test alias while preserving both sign-in identities, the profile and Admin access. Both messages reached the same inbox. Signup code reuse passed offline and still needs a live check before a used code expires.
+The original email stayed active after the first confirmation. The second confirmation updated the verified account and membership email to the test alias while preserving both sign-in identities, the profile and Admin access. Both messages reached the same inbox.
+
+The live signup code reuse check passed. The API rejected the used code about 4 minutes and 14 seconds after issuance, well within the ten-minute window. The test account still had one session and its last sign-in time was unchanged.
 
 ## Local setup
 

@@ -86,7 +86,7 @@ The developer handles Gmail interactions, including any email verification, and 
 ### Signup, Sign-in, and Profile
 
 - [x] **Continue with Google** and **Sign up with Google** are available. A new Google user can register. A Google user whose verified email matches an existing verified account is signed into that account with its existing data, membership, and role.
-- [ ] A new user can sign up with email and password and receives an email verification code. A correct code verifies the email once. Incorrect, expired, and previously used codes are rejected. The code expires 10 minutes after issuance.
+- [x] A new user can sign up with email and password and receives an email verification code. A correct code verifies the email once. Incorrect, expired, and previously used codes are rejected. The code expires 10 minutes after issuance.
 - [ ] An unverified email-and-password account cannot create an organization or submit a join request. An existing user can still sign in with email and password.
 - [x] After signup or sign-in, a user without an organization sees the create and join options. A user with a membership returns to their existing organization.
 - [x] The profile shows name, birthday, email, and read-only organization role. Name and birthday changes persist. A new email takes effect after it is verified. A member without an assigned role sees **No role**.
@@ -128,4 +128,4 @@ The developer handles Gmail interactions, including any email verification, and 
 ### Verification Coverage
 
 - [x] In the designated development environment, `straworg` has an active Monthly test subscription. The designated management account generates a code, the designated recruiter account submits a request, and the management account approves it. The recruiter's access changes from pending, to a member with no role, to a Recruiter who can manage their own postings and applicants once assigned the role.
-- [ ] Offline verification uses synthetic data and stubbed external services. It covers a second Recruiter and a Viewer with scoped access, management account protections, and the transition from active through grace, lockout, and renewal using test subscription records. Live email verification uses the designated inboxes with the developer handling Gmail.
+- [x] Offline verification uses synthetic data and stubbed external services. It covers a second Recruiter and a Viewer with scoped access, management account protections, and the transition from active through grace, lockout, and renewal using test subscription records. Live email verification uses the designated inboxes with the developer handling Gmail.
