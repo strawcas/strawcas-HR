@@ -12,7 +12,9 @@ Disposable PostgreSQL passed 10 tests, including the clean install through migra
 
 The designated development database reached `0013`. The local signup page, Auth configuration, and new API routes responded. Both test accounts signed up with Google. The verified management account created `straworg`, and its Monthly test subscription is active through January 15, 2027 at 16:15 UTC.
 
-In separate browser sessions, the recruiter submitted a join code, waited for Admin approval, and joined with no role. Database and audit checks confirmed the pending request, membership creation, and later Recruiter role assignment. The recruiter published **Account Management Test**, registered a synthetic applicant, and moved the applicant to Screening. The public detail endpoint returned `200`. Live email-code delivery, expiry and reuse, secure email changes, and matching-account Google linking remain pending.
+In separate browser sessions, the recruiter submitted a join code, waited for Admin approval, and joined with no role. Database and audit checks confirmed the pending request, membership creation, and later Recruiter role assignment. The recruiter published **Account Management Test**, registered a synthetic applicant, and moved the applicant to Screening. The public detail endpoint returned `200`.
+
+The developer received a signup code by email. The app rejected it 10 minutes and 13 seconds after issuance, and the account stayed unverified and signed out. Live resend, successful verification, rejection of a used code, secure email changes, and matching-account Google linking remain pending.
 
 ## Local setup
 
