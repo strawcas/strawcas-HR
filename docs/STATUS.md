@@ -14,7 +14,9 @@ The designated development database reached `0013`. The local signup page, Auth 
 
 In separate browser sessions, the recruiter submitted a join code, waited for Admin approval, and joined with no role. Database and audit checks confirmed the pending request, membership creation, and later Recruiter role assignment. The recruiter published **Account Management Test**, registered a synthetic applicant, and moved the applicant to Screening. The public detail endpoint returned `200`.
 
-The app rejected the first signup code 10 minutes and 13 seconds after issuance. The replacement code verified the same account and signed the developer in to Settings. Signing in with Google linked both identities to that account and preserved the profile and original management Admin membership in `link-test-org`. The developer returned to the Subscription tab for this unsubscribed organization. Live rejection of a used signup code and secure email changes remain pending.
+The app rejected the first signup code 10 minutes and 13 seconds after issuance. The replacement code verified the same account and signed the developer in to Settings. Signing in with Google linked both identities to that account and preserved the profile and original management Admin membership in `link-test-org`. The developer returned to the Subscription tab for this unsubscribed organization.
+
+The original email stayed active after the first confirmation. The second confirmation updated the verified account and membership email to the test alias while preserving both sign-in identities, the profile and Admin access. Both messages reached the same inbox. Signup code reuse passed offline and still needs a live check before a used code expires.
 
 ## Local setup
 

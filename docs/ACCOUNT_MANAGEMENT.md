@@ -89,7 +89,7 @@ The developer handles Gmail interactions, including any email verification, and 
 - [ ] A new user can sign up with email and password and receives an email verification code. A correct code verifies the email once. Incorrect, expired, and previously used codes are rejected. The code expires 10 minutes after issuance.
 - [ ] An unverified email-and-password account cannot create an organization or submit a join request. An existing user can still sign in with email and password.
 - [x] After signup or sign-in, a user without an organization sees the create and join options. A user with a membership returns to their existing organization.
-- [ ] The profile shows name, birthday, email, and read-only organization role. Name and birthday changes persist. A new email takes effect after it is verified. A member without an assigned role sees **No role**.
+- [x] The profile shows name, birthday, email, and read-only organization role. Name and birthday changes persist. A new email takes effect after it is verified. A member without an assigned role sees **No role**.
 
 ### Organization Setup and Join Requests
 

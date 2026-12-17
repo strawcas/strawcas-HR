@@ -95,7 +95,9 @@ On December 17, 2026, the developer received a six-digit code for a separate ema
 
 The developer requested a replacement code, entered it on the verification page, and reached `/settings`. The same account was verified and signed in 17 seconds after the resend. The confirmation token was cleared.
 
-The developer saved the **Link Test** profile, created `link-test-org`, and signed back in with Google using the same email. A read-only check found one matching account with the original verified ID and both email and Google identities. The saved profile name and active management Admin membership remained intact. The organization creation audit event identifies that membership as the creator before Google was linked. The developer reached the Subscription tab as expected for an Admin of an unsubscribed organization. Live rejection of a used signup code and secure email changes remain pending.
+The developer saved the **Link Test** profile, created `link-test-org`, and signed back in with Google using the same email. A read-only check found one matching account with the original verified ID and both email and Google identities. The saved profile name and active management Admin membership remained intact. The organization creation audit event identifies that membership as the creator before Google was linked. The developer reached the Subscription tab as expected for an Admin of an unsubscribed organization.
+
+For the secure email change, the developer used a plus address delivered to the same inbox. Read-only checks showed that the original address remained active after the first confirmation. After the second confirmation, the new address was verified, the pending request was cleared, and the membership email matched the new address. The account ID, both sign-in identities, profile name and management Admin membership were preserved. The offline suite covers signup code reuse. A live attempt to reuse a code within its original ten-minute window remains pending.
 
 ## Dependencies and decisions for review
 
