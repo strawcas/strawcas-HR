@@ -225,13 +225,42 @@ def test_join_approvals_are_atomic_for_seats_and_affiliation(pg_app):
 
         for index in range(9):
             assert approve(manager, submit(headers(f"seat-{index}@example.com"), shared)) == 204
+        roster = "/api/settings/staff"
+        members = client.get(roster, headers=manager).json()
+        admin, suspended = [row["id"] for row in members if row["role"] is None][:2]
+        assert client.patch(f"{roster}/{admin}", headers=manager, json={"role": "admin"}).is_success
+        assert client.patch(
+            f"{roster}/{suspended}/state", headers=manager, json={"state": "suspended"}
+        ).is_success
         a = submit(headers("seat-a@example.com"), shared)
         b = submit(headers("seat-b@example.com"), shared)
-        assert sorted(together(lambda: approve(manager, a), lambda: approve(manager, b))) == [
-            204,
-            409,
-        ]
-        assert len(client.get("/api/settings/staff", headers=manager).json()) == 11
+        assert len(client.get(roster, headers=manager).json()) == 10
+        results = together(lambda: approve(manager, a), lambda: approve(manager, b))
+        assert sorted(results) == [204, 409]
+        waiting = (a, b)[results.index(409)]
+        assert approve(manager, waiting) == 409
+        assert client.delete(f"{roster}/{suspended}", headers=manager).is_success
+        assert approve(manager, waiting) == 204
+        remaining = client.get(roster, headers=manager).json()
+        assert len(remaining) == 11
+        assert suspended not in {row["id"] for row in remaining}
+        events = client.get("/api/settings/activity", headers=manager).json()
+        assert {row["action"] for row in events if row["entity_id"] == suspended} == {
+            "staff.suspended",
+            "staff.removed",
+        }
+
+        shared_guest = headers("two-approvals@example.com")
+        primary = client.post("/api/settings/join-codes", headers=A).json()["code"]
+        first = submit(shared_guest, primary)
+        second = submit(shared_guest, foreign)
+        approvals = together(lambda: approve(A, first), lambda: approve(OUTSIDER, second))
+        assert sorted(approvals) == [204, 409]
+        winner = (A, OUTSIDER)[approvals.index(204)]
+        expected = client.get("/api/me", headers=winner).json()["organization"]
+        assert client.get("/api/me", headers=shared_guest).json()["organization"] == expected
+        assert approve(A, first) == approvals[0]
+        assert approve(OUTSIDER, second) == approvals[1]
 
         guest = headers("affiliation-race@example.com")
         pending = submit(guest, foreign)

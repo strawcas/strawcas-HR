@@ -68,7 +68,6 @@ export default function OrganizationOnboarding({
               )
               refresh()
             }}
-            success="Join request sent."
           >
             <label>
               Join code

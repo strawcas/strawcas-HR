@@ -609,28 +609,38 @@ test('verifies a new email through the signup and resend forms', async () => {
   ).toBeTruthy()
 })
 
-test('allows a pending account to use profile settings and submit a verified join request', async () => {
+test('submitting a join request shows pending status and keeps profile settings available', async () => {
   auth.initial = auth.active
   const unaffiliated = {
     ...me,
     member: null,
     organization: null,
     subscription: null,
-    join_requests: [{ id: 'pending', state: 'pending', requested_at: time }],
   }
-  send.mockImplementation((url, init) =>
-    url === '/api/me'
-      ? Promise.resolve(response(unaffiliated))
-      : standard(url, init),
-  )
+  const pending = { id: 'pending', state: 'pending', requested_at: time }
+  let submitted = false
+  send.mockImplementation((url, init) => {
+    if (url === '/api/join-requests' && init?.method === 'POST') {
+      submitted = true
+      return Promise.resolve(response(pending))
+    }
+    if (url === '/api/me')
+      return Promise.resolve(
+        response({
+          ...unaffiliated,
+          join_requests: submitted ? [pending] : [],
+        }),
+      )
+    return standard(url, init)
+  })
   render(<App />)
   await screen.findByRole('heading', { name: 'Set up your workspace' })
-  expect(screen.getByText(/awaiting approval/)).toBeTruthy()
+  expect(screen.queryByText(/awaiting approval/)).toBeNull()
   fireEvent.change(screen.getByLabelText('Join code'), {
     target: { value: 'synthetic-code' },
   })
   click('Request to join')
-  await screen.findByText('Join request sent.')
+  await screen.findByText(/awaiting approval/)
   click('Save profile')
   await screen.findByText('Profile saved.')
   fireEvent.change(screen.getByLabelText('New email'), {

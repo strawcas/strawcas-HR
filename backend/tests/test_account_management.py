@@ -1,6 +1,8 @@
 from datetime import UTC, datetime, timedelta
+from unittest.mock import Mock
 
 from backend.application_models import Application
+from backend.intake_ai import NOTICE
 from backend.job_models import Job
 from backend.screening_models import ScreeningRun, Status
 from backend.screening_worker import claim_one
@@ -105,13 +107,23 @@ def test_new_org_approvals_declines_and_management_protection(pilot, monkeypatch
         == 409
     )
     issued = client.post("/api/settings/join-codes", headers=manager).json()
+    assert (
+        client.post("/api/join-requests", headers=guest, json={"code": "invalid"}).status_code
+        == 404
+    )
+    assert client.get("/api/settings/join-requests", headers=manager).json() == []
     pending = submit_request(client, guest, issued["code"])
     requests = f"/api/settings/join-requests/{pending}"
     assert client.post(f"{requests}/declined", headers=manager).status_code == 204
     assert client.post(f"{requests}/approved", headers=manager).status_code == 409
     assert client.get("/api/me", headers=guest).json()["join_requests"][0]["state"] == "declined"
     assert client.get("/api/settings/staff", headers=guest).status_code == 403
+    separate_code = client.post("/api/settings/join-codes", headers=A).json()["code"]
+    separate = submit_request(client, guest, separate_code)
     approved = submit_request(client, guest, issued["code"])
+    current = client.get("/api/me", headers=guest).json()["join_requests"]
+    assert {item["id"] for item in current} == {approved, separate}
+    assert all(item["state"] == "pending" for item in current)
     now += timedelta(days=1)
     assert (
         client.post("/api/join-requests", headers=guest, json={"code": issued["code"]}).status_code
@@ -122,9 +134,20 @@ def test_new_org_approvals_declines_and_management_protection(pilot, monkeypatch
         == 204
     )
     member = client.get("/api/me", headers=guest).json()["member"]
+    assert (
+        client.post(f"/api/settings/join-requests/{separate}/approved", headers=A).status_code
+        == 409
+    )
     assert member["role"] is None
     assert client.get("/api/settings/staff", headers=guest).status_code == 200
     assert client.get("/api/jobs", headers=guest).status_code == 403
+    assert client.post("/api/settings/join-codes", headers=guest).status_code == 403
+    assert (
+        client.patch(
+            "/api/settings/organization", headers=guest, json={"name": "Denied"}
+        ).status_code
+        == 403
+    )
     assert (
         client.patch(
             f"/api/settings/staff/{member['id']}", headers=manager, json={"role": "admin"}
@@ -132,6 +155,17 @@ def test_new_org_approvals_declines_and_management_protection(pilot, monkeypatch
         == 200
     )
     protected = f"/api/settings/staff/{org.json()['management_id']}"
+    other, other_id = upgrade_member(client, "delegate@example.com", "admin", manager)
+    delegate = f"/api/settings/staff/{other_id}"
+    assert client.patch(delegate, headers=guest, json={"role": "viewer"}).status_code == 403
+    assert (
+        client.patch(f"{delegate}/state", headers=guest, json={"state": "suspended"}).status_code
+        == 403
+    )
+    assert client.delete(delegate, headers=guest).status_code == 403
+    assert client.patch(delegate, headers=manager, json={"role": "recruiter"}).status_code == 200
+    assert client.patch(delegate, headers=guest, json={"role": "admin"}).status_code == 403
+    assert client.get("/api/jobs", headers=other).status_code == 403
     assert client.patch(protected, headers=guest, json={"role": "viewer"}).status_code == 403
     assert client.delete(protected, headers=guest).status_code == 403
     assert (
@@ -175,7 +209,10 @@ def test_recruitment_filters_and_viewer_write_denials(pilot):
     assert client.get(f"{app}/resume", headers=R).status_code == 404
     assert client.get(f"/api/jobs/{another['id']}/stages", headers=R).status_code == 404
     assert client.get("/api/jobs", headers=viewer).json() == []
-    assert client.get("/api/dashboard", headers=viewer).json()["activity"] == []
+    assert client.get("/api/applications", headers=viewer).json() == []
+    empty = client.get("/api/dashboard", headers=viewer).json()
+    assert empty["activity"] == empty["recent"] == empty["jobs"] == []
+    assert empty["total_applicants"] == empty["active_jobs"] == empty["new_applications"] == 0
     assert {job["id"] for job in client.get("/api/jobs", headers=A).json()} == {
         own["id"],
         another["id"],
@@ -194,6 +231,10 @@ def test_recruitment_filters_and_viewer_write_denials(pilot):
     assert client.get(f"{app}/screening", headers=viewer).status_code == 200
     assert client.get(app, headers=OUTSIDER).status_code == 404
     assert client.post("/api/jobs", headers=viewer, json=JOB).status_code == 403
+    assert client.put(f"/api/jobs/{another['id']}", headers=viewer, json=JOB).status_code == 403
+    assert (
+        register(client, another["id"], "viewer-write@example.com", staff=viewer).status_code == 403
+    )
     assert client.post(f"{app}/notes", headers=viewer, json={"text": "Denied"}).status_code == 403
     assert (
         client.post(
@@ -207,12 +248,19 @@ def test_recruitment_filters_and_viewer_write_denials(pilot):
         ).status_code
         == 403
     )
-    assert (
-        client.patch(
-            f"/api/settings/staff/{recruiter_id}/state", headers=A, json={"state": "suspended"}
-        ).status_code
-        == 200
-    )
+    first_id = client.get("/api/me", headers=R).json()["member"]["id"]
+    assert client.put(route, headers=A, json={"recruiter_ids": [first_id]}).status_code == 204
+    assert client.get(app, headers=viewer).status_code == 404
+    assert [j["id"] for j in client.get("/api/jobs", headers=viewer).json()] == [own["id"]]
+    assert client.put(route, headers=A, json={"recruiter_ids": [recruiter_id]}).status_code == 204
+    path = f"/api/settings/staff/{recruiter_id}"
+    assert client.patch(path, headers=A, json={"role": "viewer"}).status_code == 200
+    assert client.get(app, headers=viewer).status_code == 404
+    assert client.patch(path, headers=A, json={"role": "recruiter"}).status_code == 200
+    assert client.get(app, headers=viewer).status_code == 404
+    assert client.put(route, headers=A, json={"recruiter_ids": [recruiter_id]}).status_code == 204
+    assert client.get(app, headers=viewer).status_code == 200
+    assert client.patch(f"{path}/state", headers=A, json={"state": "suspended"}).status_code == 200
     assert client.get(app, headers=viewer).status_code == 404
     assert client.get("/api/dashboard", headers=viewer).json()["total_applicants"] == 0
 
@@ -228,6 +276,18 @@ def test_grace_lockout_and_renewal_preserve_public_and_staff_records(pilot, monk
         db.get_one(Organization, org_id).subscription_expires_at = expires
         db.commit()
     job = make_job(client)
+    draft = make_job(client, publish=False)
+    expired = make_job(client, deadline=expires.isoformat())
+    viewer, viewer_id = upgrade_member(client, "grace-viewer@example.com", "viewer")
+    recruiter = client.get("/api/me", headers=R).json()["member"]["id"]
+    assert (
+        client.put(
+            f"/api/settings/staff/{viewer_id}/recruiters",
+            headers=A,
+            json={"recruiter_ids": [recruiter]},
+        ).status_code
+        == 204
+    )
     closed = make_job(client, title="Closed during grace")
     client.post(f"/api/jobs/{closed['id']}/publication/close", headers=R)
     public = f"/api/public/jobs/{job['public_id']}"
@@ -237,6 +297,7 @@ def test_grace_lockout_and_renewal_preserve_public_and_staff_records(pilot, monk
     assert client.get(public).status_code == 200
     now += GRACE - timedelta(microseconds=1)
     assert client.get("/api/jobs", headers=A).status_code == 200
+    assert client.get("/api/jobs", headers=viewer).status_code == 200
     assert client.post(path, data=CONTACT, files={"resume": ("cv.pdf", pdf())}).status_code == 200
     upload = storage.upload
 
@@ -253,10 +314,27 @@ def test_grace_lockout_and_renewal_preserve_public_and_staff_records(pilot, monk
         == 404
     )
     assert len(storage.documents) == 1
-    assert client.get(public).status_code == 404
-    assert client.post(f"{public}/resume-extraction").status_code == 404
-    assert client.get("/api/jobs", headers=A).status_code == 403
-    assert client.get("/api/applications", headers=R).status_code == 403
+    files = {"resume": ("cv.pdf", pdf())}
+    with monkeypatch.context() as locked:
+        blocked_upload, blocked_model = Mock(), Mock()
+        locked.setattr(storage, "upload", blocked_upload)
+        locked.setattr("backend.extraction_routes.extract", blocked_model)
+        assert client.get(public).status_code == 404
+        assert (
+            client.post(
+                f"{public}/resume-extraction",
+                data={"ai_autofill": "yes", "ai_notice": NOTICE},
+                files=files,
+            ).status_code
+            == 404
+        )
+        assert client.post(path, data=CONTACT, files=files).status_code == 404
+        blocked_upload.assert_not_called()
+        blocked_model.assert_not_called()
+    for actor in (A, R, viewer):
+        assert client.get("/api/jobs", headers=actor).status_code == 403
+        assert client.get("/api/applications", headers=actor).status_code == 403
+        assert client.post("/api/jobs", headers=actor, json=JOB).status_code == 403
     assert client.get("/api/settings/staff", headers=R).status_code == 200
     with client.app.state.session_factory() as db:
         assert db.get(Job, job["id"]) is not None
@@ -264,8 +342,19 @@ def test_grace_lockout_and_renewal_preserve_public_and_staff_records(pilot, monk
         seed.renew_monthly(db, db.get_one(Organization, org_id))
         db.commit()
     assert client.get(public).status_code == 200
-    assert client.get(f"/api/public/jobs/{closed['public_id']}").status_code == 404
-    assert client.get("/api/applications", headers=R).status_code == 200
+    monkeypatch.setattr(storage, "upload", upload)
+    assert (
+        client.post(path, data={**CONTACT, "email": "renewed@example.com"}, files=files).status_code
+        == 200
+    )
+    assert len(client.get("/api/applications", headers=viewer).json()) == 2
+    for unavailable in (closed, draft, expired):
+        url = f"/api/public/jobs/{unavailable['public_id']}"
+        assert client.get(url).status_code == 404
+        assert client.post(f"{url}/applications", data=CONTACT, files=files).status_code == 404
+    for manual in (closed, expired):
+        assert register(client, manual["id"]).status_code == 201
+    assert len(client.get("/api/applications", headers=R).json()) == 4
 
 
 def test_queue_preserves_remaining_delay_across_two_lockouts(pilot, monkeypatch):

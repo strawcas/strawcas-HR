@@ -16,6 +16,7 @@ from backend.staff import (
     decide_join,
     history,
     issue_code,
+    latest_requests,
     members,
     membership,
     organization,
@@ -185,13 +186,7 @@ def me(db: Db, identity: Verified):
         "organization": org,
         "subscription": subscription,
         "server_time": now,
-        "join_requests": list(
-            db.scalars(
-                select(JoinRequest)
-                .where(JoinRequest.user_id == identity.id)
-                .order_by(JoinRequest.requested_at.desc())
-            )
-        ),
+        "join_requests": latest_requests(db, identity.id),
     }
 
 

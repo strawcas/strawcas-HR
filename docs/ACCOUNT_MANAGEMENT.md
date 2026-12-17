@@ -2,7 +2,7 @@
 
 ## Where we are
 
-Strawcas HR uses Supabase Auth and invitation-only staff access in the pilot. This build introduces self-service signup, organization creation, admin-approved join requests, and three organization roles. There are no existing customer accounts to migrate.
+The pilot used invitation-only staff access through Supabase Auth. This build adds self-service signup, organization creation, admin-approved join requests, and three organization roles. There were no existing customer accounts to migrate.
 
 ## Objectives
 
@@ -83,47 +83,49 @@ The developer handles Gmail interactions, including any email verification, and 
 
 ## Acceptance Criteria
 
+The [verification record](PLAN_ACCOUNT_MANAGEMENT.md#verification-record) distinguishes automated checks from live development walkthroughs.
+
 ### Signup, Sign-in, and Profile
 
 - [x] **Continue with Google** and **Sign up with Google** are available. A new Google user can register. A Google user whose verified email matches an existing verified account is signed into that account with its existing data, membership, and role.
 - [x] A new user can sign up with email and password and receives an email verification code. A correct code verifies the email once. Incorrect, expired, and previously used codes are rejected. The code expires 10 minutes after issuance.
-- [ ] An unverified email-and-password account cannot create an organization or submit a join request. An existing user can still sign in with email and password.
+- [x] An unverified email-and-password account cannot create an organization or submit a join request. An existing user can still sign in with email and password.
 - [x] After signup or sign-in, a user without an organization sees the create and join options. A user with a membership returns to their existing organization.
 - [x] The profile shows name, birthday, email, and read-only organization role. Name and birthday changes persist. A new email takes effect after it is verified. A member without an assigned role sees **No role**.
 
 ### Organization Setup and Join Requests
 
 - [x] Creating an organization grants its creator the management account designation and the Admin role. The workspace shows the organization name and includes an **Organization** tab. The creator can view the available plans.
-- [ ] An Admin can rename the organization, manage its membership, and generate expiring join codes. These actions work before the organization has an active subscription.
-- [ ] A valid join code creates a pending request for the correct organization. The requester sees the pending status and cannot access the organization's member list or recruitment data. Invalid and expired codes create no request.
-- [ ] Admins can see the requester's name and verified email and can approve or decline the request. The requester sees the outcome. Approval creates a membership with no assigned role. A decline grants no membership.
-- [ ] The organization has one management account and can have up to 10 additional members, counting additional Admins and members with no role. Pending requests use no seats. Approval is refused when the organization is full.
-- [ ] A staff account can belong to only one organization. If a requester joins one organization while another request is pending, approval of the second request is refused.
+- [x] An Admin can rename the organization, manage its membership, and generate expiring join codes. These actions work before the organization has an active subscription.
+- [x] A valid join code creates a pending request for the correct organization. The requester sees the pending status and cannot access the organization's member list or recruitment data. Invalid and expired codes create no request.
+- [x] Admins can see the requester's name and verified email and can approve or decline the request. The requester sees the outcome. Approval creates a membership with no assigned role. A decline grants no membership.
+- [x] The organization has one management account and can have up to 10 additional members, counting additional Admins and members with no role. Pending requests use no seats. Approval is refused when the organization is full.
+- [x] A staff account can belong to only one organization. If a requester joins one organization while another request is pending, approval of the second request is refused.
 
 ### Role Permissions
 
-- [ ] The assignable roles are Admin, Recruiter, and Viewer. A member with no role can use their profile and view the organization name and member list. Recruitment and management actions are denied for that member.
-- [ ] An Admin can view and manage all job postings and applicants in their organization when recruitment access is available. They can manage organization and subscription settings, assign Recruiter and Viewer roles, and select the recruiters each Viewer can see.
-- [ ] The management account can grant or revoke another member's Admin role and suspend or remove another Admin. Other Admins are denied those actions and cannot change the management account's role or membership.
-- [ ] A Recruiter can view, create, edit, publish, share, and close the postings they created. They can manage applicants for those postings, including moving applicants and running eligible AI actions. An applicant registered by another staff member is visible to the recruiter who created the job.
-- [ ] A Recruiter is denied staff access to other users' postings and their applicants. The rule applies to list views, direct links, and API requests.
-- [ ] A Viewer can read postings and applicants for the recruiters selected by an Admin. Changing the selection changes what the Viewer can see. With no selection, the Viewer sees no jobs or applicants. A Viewer is denied write actions and AI actions.
-- [ ] Staff access to records in another organization is denied even with a known record ID. Direct backend requests enforce organization membership, role scope, management account protections, and subscription access.
+- [x] The assignable roles are Admin, Recruiter, and Viewer. A member with no role can use their profile and view the organization name and member list. Recruitment and management actions are denied for that member.
+- [x] An Admin can view and manage all job postings and applicants in their organization when recruitment access is available. They can manage organization and subscription settings, assign Recruiter and Viewer roles, and select the recruiters each Viewer can see.
+- [x] The management account can grant or revoke another member's Admin role and suspend or remove another Admin. Other Admins are denied those actions and cannot change the management account's role or membership.
+- [x] A Recruiter can view, create, edit, publish, share, and close the postings they created. They can manage applicants for those postings, including moving applicants and running eligible AI actions. An applicant registered by another staff member is visible to the recruiter who created the job.
+- [x] A Recruiter is denied staff access to other users' postings and their applicants. The rule applies to list views, direct links, and API requests.
+- [x] A Viewer can read postings and applicants for the recruiters selected by an Admin. Changing the selection changes what the Viewer can see. With no selection, the Viewer sees no jobs or applicants. A Viewer is denied write actions and AI actions.
+- [x] Staff access to records in another organization is denied even with a known record ID. Direct backend requests enforce organization membership, role scope, management account protections, and subscription access.
 
 ### Pricing, Subscription Access, and Public Jobs
 
-- [ ] Pricing and account settings are accessible without an active subscription. Pricing shows $10 monthly, $48 every six months at an equivalent $8 per month, and $72 annually at an equivalent $6 per month. Purchase and plan-management placeholders leave subscription state unchanged and make no payment requests.
-- [ ] Staff in an organization that has never subscribed cannot use recruitment tools, including the management account. Organization setup, invitations, join approvals, and subscription information remain available according to role.
-- [ ] An active test subscription enables recruitment access for the organization. Each member's role still determines which records and actions are available.
-- [ ] From subscription expiration until seven days have elapsed, recruitment access follows the same role permissions and a persistent renewal reminder is visible. Published public links continue to follow the normal job status and application deadline.
-- [ ] If seven days pass without renewal, all staff roles lose access to view or modify jobs and applicants, move applicants through the pipeline, or run recruitment AI. Job and applicant records remain stored. Account settings, organization setup, and subscription information remain available according to role.
-- [ ] During lockout, previously published jobs are hidden from public access. Using an existing application link or submitting directly is rejected, and no new application is saved.
-- [ ] Renewal restores role-based staff access to the existing records. Public access and submissions resume for jobs that are still published and within their deadlines. Closed jobs and jobs past their deadline stay unavailable for public applications.
+- [x] Pricing and account settings are accessible without an active subscription. Pricing shows $10 monthly, $48 every six months at an equivalent $8 per month, and $72 annually at an equivalent $6 per month. Purchase and plan-management placeholders leave subscription state unchanged and make no payment requests.
+- [x] Staff in an organization that has never subscribed cannot use recruitment tools, including the management account. Organization setup, invitations, join approvals, and subscription information remain available according to role.
+- [x] An active test subscription enables recruitment access for the organization. Each member's role still determines which records and actions are available.
+- [x] From subscription expiration until seven days have elapsed, recruitment access follows the same role permissions and a persistent renewal reminder is visible. Published public links continue to follow the normal job status and application deadline.
+- [x] If seven days pass without renewal, all staff roles lose access to view or modify jobs and applicants, move applicants through the pipeline, or run recruitment AI. Job and applicant records remain stored. Account settings, organization setup, and subscription information remain available according to role.
+- [x] During lockout, previously published jobs are hidden from public access. Using an existing application link or submitting directly is rejected, and no new application is saved.
+- [x] Renewal restores role-based staff access to the existing records. Public access and submissions resume for jobs that are still published and within their deadlines. Closed jobs and jobs past their deadline stay unavailable for public applications.
 
 ### Screening During Lockout
 
-- [ ] Queued screening and retries do not start while recruitment access is locked. A run already in progress may finish if it remains eligible. Its results remain inaccessible to staff until renewal.
-- [ ] After renewal, queued work resumes only if it still meets the existing screening eligibility rules. A run whose applicant has withdrawn consent does not resume, and saved results are available only to staff whose role permits access to the applicant.
+- [x] Queued screening and retries do not start while recruitment access is locked. A run already in progress may finish if it remains eligible. Its results remain inaccessible to staff until renewal.
+- [x] After renewal, queued work resumes only if it still meets the existing screening eligibility rules. A run whose applicant has withdrawn consent does not resume, and saved results are available only to staff whose role permits access to the applicant.
 
 ### Verification Coverage
 

@@ -1,4 +1,5 @@
 import json
+from datetime import timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Literal
@@ -11,13 +12,23 @@ from sqlalchemy import select
 
 from backend.api import create_app
 from backend.config import NEMOTRON_FREE, Settings
-from backend.db import Base
+from backend.db import Base, utcnow
+from backend.dependencies import Db
 from backend.eval_fixtures import EvalCase, make_resume
-from backend.offline import OfflineAuth, OfflineStorage, demo_staff, scanned_pdf
+from backend.offline import (
+    OfflineAuth,
+    OfflineStorage,
+    active_fixture_organization,
+    add_staff,
+    demo_staff,
+    scanned_pdf,
+)
 from backend.openrouter import OpenRouter
 from backend.resumes import MIME
 from backend.screening_worker import Worker
-from backend.staff_models import Organization
+from backend.seed import renew_monthly
+from backend.staff_models import Organization, Role
+from backend.subscriptions import GRACE
 
 SQL = "Skills: SQL"
 BROWSER_NAME = "Browser Screening Candidate"
@@ -124,6 +135,23 @@ def main() -> None:
             settings.screening_synthetic_organization_id = db.scalars(
                 select(Organization.id).where(Organization.setup_key == "pilot-test")
             ).one()
+            intake = active_fixture_organization("Public intake test")
+            db.add(intake)
+            db.flush()
+            intake.management_id = add_staff(db, intake, "intake@example.com", Role.ADMIN).id
+            intake_id = intake.id
+            db.commit()
+
+        @app.post("/api/test/intake/{state}")
+        def change_intake_access(state: Literal["grace", "locked", "renewed"], db: Db) -> None:
+            org = db.get_one(Organization, intake_id)
+            if state == "renewed":
+                renew_monthly(db, org)
+            else:
+                age = GRACE if state == "locked" else timedelta(days=1)
+                org.subscription_expires_at = utcnow() - age
+            db.commit()
+
         worker = Worker(app.state.session_factory, router, storage, app.state.ai_record)
         app.add_api_route("/api/test/screening/process", worker.process_one, methods=["POST"])
         app.add_api_route("/api/test/screening/resume/{kind}", screening_resume)

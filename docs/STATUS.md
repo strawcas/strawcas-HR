@@ -6,9 +6,11 @@ See [Account Management](PLAN_ACCOUNT_MANAGEMENT.md) for current acceptance and 
 
 ## Account Management verification
 
-The isolated source check and frontend build passed from PowerShell with no `.env` file, package operations offline, and Docker unavailable to the suite. The checks passed 141 Python tests, 26 Vitest tests, and 23 Chromium tests. Python coverage was 86.15%, and frontend line coverage was 92.73%.
+On December 17, 2026, `npm run check` passed 141 Python tests, 26 Vitest tests and 27 Chromium tests. Python coverage was 86.19%, and frontend line coverage was 92.73%. `npm run build` passed. The original isolated check also ran without a `.env` file or Docker. Automated tests used synthetic data and stubbed services.
 
-Disposable PostgreSQL passed 10 tests, including the clean install through migration `0013`, upgrade from `0009`, rollback when legacy management is ambiguous, private-table privileges, concurrent membership approvals, and screening claim recovery after lockout.
+`npm run check:postgres` passed 10 tests on disposable PostgreSQL 17, including the clean install through migration `0013`, upgrade from `0009`, rollback when legacy management is ambiguous, private-table privileges, concurrent membership approvals, and screening claim recovery after lockout.
+
+The final review corrected a stale decline message after a new join request and documented the existing development seed-key conflict. Tests verified that each organization retains its latest request status, Viewer access follows current recruiter assignments, and an open application cannot be saved after lockout. The same public link accepted submissions after renewal. See the [verification record](PLAN_ACCOUNT_MANAGEMENT.md#verification-record) for evidence and scope.
 
 The designated development database reached `0013`. The local signup page, Auth configuration, and new API routes responded. Both test accounts signed up with Google. The verified management account created `straworg`, and its Monthly test subscription is active through January 15, 2027 at 16:15 UTC.
 
@@ -53,7 +55,9 @@ npm run db:migrate
 npm run dev
 ```
 
-Use the management test account to create `straworg` or rename its existing test organization. Set `DEV_ORGANIZATION_NAME=straworg` and `DEV_ADMIN_EMAIL` to the management test address in the ignored root `.env`. Run `npm run setup:dev` in another PowerShell terminal. The command checks the designated development target and links the existing verified management account's organization to a 30-day Monthly test subscription. Use `npm run setup:dev -- --renew` when you want to extend that test term. Use `npm run seed` to add synthetic records. Rerunning seed preserves existing sample records and recruiter changes.
+**Current development project.** The verified manager already created `straworg` and its Monthly test subscription is active. A legacy workspace holds the project's seed key. In this project, `npm run setup:dev` and its `--renew` option reject a second workspace, and `npm run seed` targets the legacy workspace. Skip these commands for `straworg`. Its test term was applied with the development fixture service after checking the target and management identity. Repeat those checks before extending that term. Leave the legacy key in place.
+
+**Fresh development project.** Create `straworg` with the management test account. Set `DEV_ORGANIZATION_NAME=straworg` and `DEV_ADMIN_EMAIL` to the management test address in the ignored root `.env`. Run `npm run setup:dev` in another PowerShell terminal to link the verified manager's organization to a 30-day Monthly test subscription. After setup succeeds, `npm run setup:dev -- --renew` extends that term and `npm run seed` adds synthetic records. Rerunning seed preserves existing sample records and recruiter changes.
 
 Generate a join code from **Settings → Organization** and submit it from the recruiter account. Approve the pending request and grant the Recruiter role. The migration preserves previously active test memberships. If the recruiter fixture is already a member, agree on a scoped adjustment before replaying the join flow.
 
@@ -71,7 +75,7 @@ Stop the development server and worker before applying the reset. Verify separat
 npm run db:reset -- --apply-to-synthetic-project YOUR_PROJECT_REF
 ```
 
-If the preview lists any documents, also pass `--document-manifest "$env:USERPROFILE\strawcas-reset-documents.json"` using a new filename. The manifest records the project, bucket, and object keys for separate cleanup after a successful reset. The private Storage files remain in Supabase. Run `npm run seed` if you want sample jobs and applicants again.
+If the preview lists any documents, also pass `--document-manifest "$env:USERPROFILE\strawcas-reset-documents.json"` using a new filename. The manifest records the project, bucket, and object keys for separate cleanup after a successful reset. The private Storage files remain in Supabase. Only run `npm run seed` to recreate sample jobs and applicants if the intended organization owns the project's seed key.
 
 ## Verification
 
@@ -79,7 +83,7 @@ If the preview lists any documents, also pass `--document-manifest "$env:USERPRO
 - `npm run check:postgres` uses Docker and the `postgres:17` image. The runner provisions and removes a disposable local database. It verifies migrations and PostgreSQL transaction behavior.
 - `npm run build` builds the frontend. The pre-commit hook runs `npm run check:unit`, including the two 80% coverage gates.
 
-The final offline run passed 13 pytest tests, 10 Vitest tests, and 3 Playwright tests. The 3 PostgreSQL integration tests passed, and the migration command reached Alembic revision `0005` on an empty disposable database. Backend coverage reached 91.3%. Frontend line coverage reached 95.8%. The development smoke check used an isolated SQLite override and confirmed that the Vite health proxy responded and both processes stopped.
+The original pilot run passed 13 pytest tests, 10 Vitest tests, and 3 Playwright tests. The 3 PostgreSQL integration tests passed, and the migration command reached Alembic revision `0005` on an empty disposable database. Backend coverage reached 91.3%. Frontend line coverage reached 95.8%. The development smoke check used an isolated SQLite override and confirmed that the Vite health proxy responded and both processes stopped.
 
 ### Pilot Supabase live verification
 

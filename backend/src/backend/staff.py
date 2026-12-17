@@ -146,6 +146,18 @@ def request_join(db: Session, identity: Identity, code: str) -> JoinRequest:
     return pending
 
 
+def latest_requests(db: Session, user_id: str) -> list[JoinRequest]:
+    requests = db.scalars(
+        select(JoinRequest)
+        .where(JoinRequest.user_id == user_id)
+        .order_by(JoinRequest.requested_at.desc(), JoinRequest.id.desc())
+    )
+    latest: dict[str, JoinRequest] = {}
+    for request in requests:
+        latest.setdefault(request.organization_id, request)
+    return list(latest.values())
+
+
 def decide_join(db: Session, actor: Membership, request_id: str, decision: str) -> None:
     org = lock_admin(db, actor.organization_id, actor.id)
     row = db.scalar(
