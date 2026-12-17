@@ -85,15 +85,15 @@ The developer handles Gmail interactions, including any email verification, and 
 
 ### Signup, Sign-in, and Profile
 
-- [ ] **Continue with Google** and **Sign up with Google** are available. A new Google user can register. A Google user whose verified email matches an existing verified account is signed into that account with its existing data, membership, and role.
+- [x] **Continue with Google** and **Sign up with Google** are available. A new Google user can register. A Google user whose verified email matches an existing verified account is signed into that account with its existing data, membership, and role.
 - [ ] A new user can sign up with email and password and receives an email verification code. A correct code verifies the email once. Incorrect, expired, and previously used codes are rejected. The code expires 10 minutes after issuance.
 - [ ] An unverified email-and-password account cannot create an organization or submit a join request. An existing user can still sign in with email and password.
-- [ ] After signup or sign-in, a user without an organization sees the create and join options. A user with a membership returns to their existing organization.
+- [x] After signup or sign-in, a user without an organization sees the create and join options. A user with a membership returns to their existing organization.
 - [ ] The profile shows name, birthday, email, and read-only organization role. Name and birthday changes persist. A new email takes effect after it is verified. A member without an assigned role sees **No role**.
 
 ### Organization Setup and Join Requests
 
-- [ ] Creating an organization grants its creator the management account designation and the Admin role. The workspace shows the organization name and includes an **Organization** tab. The creator can view the available plans.
+- [x] Creating an organization grants its creator the management account designation and the Admin role. The workspace shows the organization name and includes an **Organization** tab. The creator can view the available plans.
 - [ ] An Admin can rename the organization, manage its membership, and generate expiring join codes. These actions work before the organization has an active subscription.
 - [ ] A valid join code creates a pending request for the correct organization. The requester sees the pending status and cannot access the organization's member list or recruitment data. Invalid and expired codes create no request.
 - [ ] Admins can see the requester's name and verified email and can approve or decline the request. The requester sees the outcome. Approval creates a membership with no assigned role. A decline grants no membership.

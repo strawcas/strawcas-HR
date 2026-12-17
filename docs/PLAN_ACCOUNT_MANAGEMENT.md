@@ -93,7 +93,9 @@ The recruiter saw the pending request in a separate browser session, and a read-
 
 On December 17, 2026, the developer received a six-digit code for a separate email and password signup. At 10 minutes and 13 seconds after the recorded send time, `POST /api/auth/verify` rejected the unused code with HTTP `422` and the invalid or expired code message. Read-only checks before and after the attempt confirmed the same email identity remained unverified with no sign-in.
 
-The developer requested a replacement code, entered it on the verification page, and reached `/settings`. The same account was verified and signed in 17 seconds after the resend. The confirmation token was cleared. Live rejection of a used code, secure email changes, and linking Google to the verified account remain pending.
+The developer requested a replacement code, entered it on the verification page, and reached `/settings`. The same account was verified and signed in 17 seconds after the resend. The confirmation token was cleared.
+
+The developer saved the **Link Test** profile, created `link-test-org`, and signed back in with Google using the same email. A read-only check found one matching account with the original verified ID and both email and Google identities. The saved profile name and active management Admin membership remained intact. The organization creation audit event identifies that membership as the creator before Google was linked. The developer reached the Subscription tab as expected for an Admin of an unsubscribed organization. Live rejection of a used signup code and secure email changes remain pending.
 
 ## Dependencies and decisions for review
 
