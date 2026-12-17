@@ -91,7 +91,9 @@ The designated development project reached `0013`. The management and recruiter 
 
 The recruiter saw the pending request in a separate browser session, and a read-only database check confirmed the absence of a current membership. Approval by the management account created an active membership with no role. A later audit check confirmed that the manager granted Recruiter and that the recruiter created and published **Account Management Test**, registered the synthetic applicant, and moved the applicant to Screening. The anonymous public detail endpoint returned `200`.
 
-On December 17, 2026, the developer received a six-digit code for a separate email and password signup. At 10 minutes and 13 seconds after the recorded send time, `POST /api/auth/verify` rejected the unused code with HTTP `422` and the invalid or expired code message. Read-only checks before and after the attempt confirmed the same email identity remained unverified with no sign-in. Live resend, successful verification, rejection of a used code, secure email changes, and linking Google to the verified account remain pending.
+On December 17, 2026, the developer received a six-digit code for a separate email and password signup. At 10 minutes and 13 seconds after the recorded send time, `POST /api/auth/verify` rejected the unused code with HTTP `422` and the invalid or expired code message. Read-only checks before and after the attempt confirmed the same email identity remained unverified with no sign-in.
+
+The developer requested a replacement code, entered it on the verification page, and reached `/settings`. The same account was verified and signed in 17 seconds after the resend. The confirmation token was cleared. Live rejection of a used code, secure email changes, and linking Google to the verified account remain pending.
 
 ## Dependencies and decisions for review
 

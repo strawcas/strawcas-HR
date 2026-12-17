@@ -14,7 +14,7 @@ The designated development database reached `0013`. The local signup page, Auth 
 
 In separate browser sessions, the recruiter submitted a join code, waited for Admin approval, and joined with no role. Database and audit checks confirmed the pending request, membership creation, and later Recruiter role assignment. The recruiter published **Account Management Test**, registered a synthetic applicant, and moved the applicant to Screening. The public detail endpoint returned `200`.
 
-The developer received a signup code by email. The app rejected it 10 minutes and 13 seconds after issuance, and the account stayed unverified and signed out. Live resend, successful verification, rejection of a used code, secure email changes, and matching-account Google linking remain pending.
+The app rejected the first signup code 10 minutes and 13 seconds after issuance. The replacement code verified the same account and signed the developer in to Settings. Live rejection of a used code, secure email changes, and matching-account Google linking remain pending.
 
 ## Local setup
 
