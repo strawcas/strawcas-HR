@@ -5,7 +5,7 @@
     "frontend"
   ],
   "scripts": {
-    "dev": "concurrently --kill-others -n API,Web,Screening \"uv run --all-packages --no-sync backend\" \"npm run dev -w frontend\" \"uv run --all-packages --no-sync -m backend.screening_worker\"",
+    "dev": "concurrently --kill-others -n API,Web,Screening,Billing \"uv run --all-packages --no-sync backend\" \"npm run dev -w frontend\" \"uv run --all-packages --no-sync -m backend.screening_worker\" \"uv run --all-packages --no-sync -m backend.billing_worker\"",
     "db:migrate": "uv run --all-packages --no-sync alembic upgrade head",
     "db:reset": "uv run --all-packages --no-sync -m backend.reset_db",
     "setup:dev": "uv run --all-packages --no-sync -m backend.maintenance setup",

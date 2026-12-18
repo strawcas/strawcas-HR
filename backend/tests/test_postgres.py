@@ -10,7 +10,9 @@ from backend.ai_quota import Quota
 from backend.api import create_app
 from backend.application_models import Application, Document
 from backend.audit import Audit
-from backend.billing_models import Customer, Purchase, Subscription
+from backend.billing_models import BillingEvent, Customer, Purchase, Subscription
+from backend.billing_store import Envelope, receive
+from backend.billing_worker import process_one
 from backend.config import Settings
 from backend.db import engine_for, utcnow
 from backend.demo_models import Confirmation, DemoRequest
@@ -26,6 +28,7 @@ from backend.screening_worker import Worker, claim_one
 from backend.seed import renew_monthly
 from backend.staff_models import Organization
 from backend.subscriptions import GRACE
+from billing_helpers import deliver, notification, provider, reserve, sandbox
 from fastapi.testclient import TestClient
 from pilot_helpers import CONTACT, JOB, OUTSIDER, A, R, headers, make_job, pdf, register
 from sqlalchemy import func, select, text
@@ -740,3 +743,69 @@ def test_move_archive_race_and_stale_move(pg_app):
                 )
             )
             assert count == revision + 1
+
+
+@pytest.mark.postgres
+def test_concurrent_billing_claim_and_receipt(pg_app):
+    factory = pg_app.state.session_factory
+    cat = provider(sandbox())[0].catalog
+    with factory.begin() as db:
+        db.add(Organization(id="paddle-race", name="Paddle race"))
+    reserve(factory, cat, org="paddle-race")
+    event = Envelope.model_validate(notification(cat))
+    barrier = Barrier(2)
+
+    def record():
+        with factory() as db:
+            barrier.wait()
+            receive(db, "sandbox", event)
+
+    with ThreadPoolExecutor(2) as pool:
+        futures = [pool.submit(record) for _ in range(2)]
+        for future in futures:
+            future.result()
+    with factory() as db:
+        assert process_one(db, cat)
+        with factory.begin() as other:
+            assert not process_one(other, cat)
+        db.rollback()
+    with factory.begin() as db:
+        assert process_one(db, cat)
+        assert db.get_one(Purchase, "attempt").outcome == "confirmed"
+    for index, key in enumerate(("monthly_trial", "yearly")):
+        name = f"start{index}"
+        sub, txn = f"sub_{index}", f"txn_{index}"
+        with factory.begin() as db:
+            db.add(
+                Purchase(
+                    id=name,
+                    customer_id="ctm_test",
+                    organization_id="paddle-race",
+                    environment="sandbox",
+                    price_id=cat.ids[key],
+                    product_id=cat.product,
+                    offer=cat.price(cat.ids[key]).offer,
+                    transaction_id=txn,
+                    admin_id="admin",
+                )
+            )
+        purchase = notification(
+            cat, key, event_id=txn, id=txn, subscription_id=sub, custom_data={"purchase": name}
+        )
+        started = notification(
+            cat, key, "subscription.created", event_id=name, id=sub, transaction_id=txn
+        )
+        for item in [started, purchase] if not index else [purchase, started]:
+            deliver(factory, cat, item)
+        with factory.begin() as db:
+            db.get_one(BillingEvent, ("sandbox", name)).available_at = utcnow()
+        deliver(factory, cat)
+        with factory() as db:
+            assert db.get_one(Purchase, name).outcome == "confirmed"
+        deliver(
+            factory,
+            cat,
+            notification(
+                cat, key, "subscription.canceled", event_id="end" + name, id=sub, status="canceled"
+            ),
+        )

@@ -1,10 +1,17 @@
 import json
+from datetime import timedelta
 
 import httpx
 from backend.billing_catalog import EVENTS, PRICES, catalog_for
+from backend.billing_models import Customer, Purchase
+from backend.billing_store import Envelope, receive
+from backend.billing_worker import process_one
 from backend.config import Settings
+from backend.db import utcnow
 from backend.paddle_client import Paddle
+from backend.staff_models import Organization
 from pydantic import SecretStr
+from sqlalchemy import select
 
 
 def sandbox():
@@ -12,7 +19,7 @@ def sandbox():
     settings.paddle_environment = "sandbox"
     settings.paddle_client_token = "test_offline"
     settings.paddle_api_key = SecretStr("pdl_sdbx_apikey_offline")
-    settings.paddle_webhook_secret = SecretStr("pdl_ntfset_offline")
+    settings.paddle_webhook_secret = SecretStr("pdl_ntfset_" + "b" * 26 + "_offline")
     settings.paddle_sandbox_product_id = "pro_" + "a" * 26
     settings.paddle_sandbox_destination_id = "ntfset_" + "b" * 26
     settings.paddle_sandbox_checkout_url = "https://sandbox.example.com/checkout"
@@ -62,3 +69,94 @@ def provider(settings, handler=None):
         return handler(request)
 
     return Paddle(settings, catalog, httpx.MockTransport(respond)), data
+
+
+def reserve(factory, catalog, key="day_pass", org=None):
+    now = utcnow() - timedelta(minutes=5)
+    with factory.begin() as db:
+        org = org or db.scalar(select(Organization.id).filter_by(setup_key="pilot-test"))
+        db.add(
+            Customer(
+                id="ctm_test",
+                environment="sandbox",
+                organization_id=org,
+                email="admin@example.com",
+                occurred_at=now,
+            )
+        )
+        db.add(
+            Purchase(
+                id="attempt",
+                environment="sandbox",
+                organization_id=org,
+                offer=PRICES[key].offer,
+                product_id=catalog.product,
+                price_id=catalog.ids[key],
+                customer_id="ctm_test",
+                transaction_id="txn_test",
+                admin_id="admin",
+            )
+        )
+    return org
+
+
+def notification(
+    catalog, key="day_pass", kind="transaction.completed", at=None, event_id="evt_test", **changes
+):
+    at = at or utcnow()
+    price = PRICES[key]
+    amount = "0" if price.trial else price.amount
+    item = {
+        "quantity": 1,
+        "price": {
+            "id": catalog.ids[key],
+            "product_id": catalog.product,
+            "unit_price": {"amount": price.amount},
+        },
+    }
+    data = {
+        "customer_id": "ctm_test",
+        "items": [item],
+        "currency_code": "USD",
+        "collection_mode": "automatic",
+    }
+    if kind.startswith("subscription."):
+        if price.trial:
+            item["trial_dates"] = {"ends_at": (at + timedelta(days=1)).isoformat()}
+        data.update(
+            id="sub_test",
+            transaction_id="txn_test",
+            status="trialing" if price.trial else "active",
+            started_at=at.isoformat(),
+            current_billing_period={"ends_at": (at + timedelta(days=30)).isoformat()},
+        )
+    else:
+        data.update(
+            id="txn_test",
+            origin="api",
+            status="completed",
+            custom_data={"purchase": "attempt"},
+            subscription_id="sub_test" if price.cycle else None,
+            details={
+                "totals": {"currency_code": "USD", "grand_total": amount, "discount": "0"},
+                "line_items": [
+                    {
+                        "price_id": catalog.ids[key],
+                        "quantity": 1,
+                        "totals": {"total": amount, "subtotal": amount, "tax": "0"},
+                    }
+                ],
+            },
+            payments=[{"card": "secret-card"}],
+        )
+    data.update(changes)
+    return {"event_type": kind, "event_id": event_id, "occurred_at": at.isoformat(), "data": data}
+
+
+def deliver(factory, catalog, *events):
+    for raw in events:
+        with factory() as db:
+            receive(db, catalog.environment, Envelope.model_validate(raw))
+    with factory.begin() as db:
+        while process_one(db, catalog):
+            pass

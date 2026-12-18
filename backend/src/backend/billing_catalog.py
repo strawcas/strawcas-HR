@@ -102,7 +102,9 @@ def catalog_for(settings: Settings) -> Catalog | None:
         and re.fullmatch(
             r"pdl_sdbx_apikey_[a-zA-Z0-9_-]+", settings.paddle_api_key.get_secret_value()
         )
-        and settings.paddle_webhook_secret.get_secret_value().startswith("pdl_ntfset_")
+        and settings.paddle_webhook_secret.get_secret_value().startswith(
+            "pdl_" + settings.paddle_sandbox_destination_id + "_"
+        )
         and re.fullmatch(r"ntfset_[a-z0-9]{26}", settings.paddle_sandbox_destination_id)
         and re.fullmatch(r"pro_[a-z0-9]{26}", settings.paddle_sandbox_product_id)
         and re.fullmatch(

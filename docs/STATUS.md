@@ -28,6 +28,8 @@ The live signup code reuse check passed. The API rejected the used code about 4 
 
 Set `PADDLE_ENVIRONMENT=sandbox` and fill the billing entries in [the example configuration](../.env.example) only with verified sandbox values. Use a platform-only notification destination for the events in Phase 2. The API checks the token, link, destination, signing secret, catalog and currency minimums before enabling checkout. Leave billing settings empty to run without Paddle. The CLI key is separate.
 
+The billing worker starts with `npm run dev`. When configured, it verifies the account, claims pending events and backfills missed events from Paddle every two minutes. Keep `/api/billing/webhook` pointed at the API. After correcting a missing link or conflict, retry its event with `uv run --all-packages --no-sync -m backend.billing_worker --retry EVENT_ID`. Review approved adjustments manually until refund and dispute rules are confirmed. Signature, replay, rollback, conflicting totals, tied updates and delivery order tests use synthetic events.
+
 ## Local setup
 
 Run from the repository root in PowerShell with Python 3.13, uv, and Node.js:

@@ -1,9 +1,12 @@
 from hmac import compare_digest
 from threading import Lock
-from time import monotonic
+from time import monotonic, time
 from typing import Any
 
 import httpx
+from paddle_billing.Notifications.PaddleSignature import PaddleSignature
+from paddle_billing.Notifications.Secret import Secret
+from paddle_billing.Notifications.Verifier import Verifier
 
 from backend.billing_catalog import EVENTS, PRICES, UNAVAILABLE, Catalog
 from backend.config import Settings
@@ -26,6 +29,20 @@ class Paddle:
         self._retry = 0.0
         self._lock = Lock()
         self.minimums: dict[str, int] = {}
+
+    def verify(self, raw: bytes, signature: str) -> bool:
+        try:
+            request = httpx.Request(
+                "POST",
+                self.settings.paddle_sandbox_webhook_url,
+                headers={"Paddle-Signature": signature},
+                content=raw,
+            )
+            stamp, _ = PaddleSignature.parse(signature)
+            secret = Secret(self.settings.paddle_webhook_secret.get_secret_value())
+            return abs(time() - stamp) <= 5 and Verifier().verify(request, secret)
+        except (ValueError, TypeError, OverflowError):
+            return False
 
     def request(
         self, path: str, body: dict[str, Any] | None = None, /, **params: str

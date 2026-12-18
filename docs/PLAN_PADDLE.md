@@ -56,8 +56,8 @@ Subscribe the destination to these events. Match the reserved transaction, custo
 
 Use recoverable claims, retry delays and atomic writes for entity changes, processing outcomes and access history. Compare `occurred_at` per entity. Preserve older payment evidence without overwriting newer status. Reconcile ties, missing dependencies, uncertain purchases and renewal boundaries using Paddle lookups and [event history](https://developer.paddle.com/api-reference/events/list-events/). Keep a failed item visible for replay after retries. Start the worker with `npm run dev` when configured.
 
-- [ ] Valid signed requests, including duplicates, commit before returning `200` within five seconds of arrival. Acknowledge unrelated verified events without changing access. Missing, expired, wrong-secret and tampered signatures return non-2xx with no writes. A failed commit returns `503`.
-- [ ] SQLite and disposable PostgreSQL tests deliver events in both orders, concurrently and after a simulated worker crash. A replay with a new notification ID applies once. A stale update cannot undo cancellation. Missing events reconcile without granting a second term or restarting a pass.
+- [x] Valid signed requests, including duplicates, commit before returning `200` within five seconds of arrival. Acknowledge unrelated verified events without changing access. Missing, expired, wrong-secret and tampered signatures return non-2xx with no writes. A failed commit returns `503`.
+- [x] SQLite and disposable PostgreSQL tests deliver events in both orders, concurrently and after a simulated worker crash. A replay with a new notification ID applies once. A stale update cannot undo cancellation. Missing events reconcile without granting a second term or restarting a pass.
 - [ ] Tests reject mismatched purchases, forged references and cross-environment records. Pending adjustments preserve access. Match refunds, disputes and reversals to the original transaction and test the approved outcomes when available. Keep unresolved policy checks open.
 
 ## Phase 3 — Recruitment access and lockout
