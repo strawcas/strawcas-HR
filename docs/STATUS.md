@@ -32,6 +32,8 @@ The billing worker starts with `npm run dev`. When configured, it verifies the a
 
 Migration `0015` preserves the start of a screening pause when an expired payment arrives late. The API and screening worker use the same explicit billing environment. Keep that environment selected during credential rotation. Controlled clocks verified pass expiry, trial failure, paid renewal grace, cancellation, overlaps and recovery. Twelve Chromium tests covered the Viewer scope and public link through lockout and renewal.
 
+Only active Admins can reserve a purchase, reopen an unpaid transaction or request a fresh billing link. The database retains uncertain transactions for reconciliation. A development test with two concurrent Admins created one customer and one transaction. All 13 disposable PostgreSQL tests passed. Self-service and recovery checks used Paddle stand-ins.
+
 ## Local setup
 
 Run from the repository root in PowerShell with Python 3.13, uv, and Node.js:

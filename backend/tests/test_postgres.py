@@ -20,15 +20,23 @@ from backend.documents import object_key
 from backend.errors import Problem
 from backend.intake_ai import NOTICE
 from backend.job_models import Job
-from backend.offline import ADMIN, OTHER, RECRUITER, OfflineAuth, OfflineStorage, staff_id
+from backend.offline import (
+    ADMIN,
+    OTHER,
+    RECRUITER,
+    OfflineAuth,
+    OfflineStorage,
+    add_staff,
+    staff_id,
+)
 from backend.openrouter import RateLimited
 from backend.reset_db import reset_contents
 from backend.screening_models import ScreeningRun, Status
 from backend.screening_worker import Worker, claim_one
 from backend.seed import renew_monthly
-from backend.staff_models import Organization
+from backend.staff_models import Organization, Role
 from backend.subscriptions import GRACE
-from billing_helpers import deliver, notification, provider, reserve, sandbox
+from billing_helpers import SandboxAPI, deliver, notification, provider, reserve, sandbox
 from fastapi.testclient import TestClient
 from pilot_helpers import CONTACT, JOB, OUTSIDER, A, R, headers, make_job, pdf, register
 from sqlalchemy import func, select, text
@@ -809,3 +817,34 @@ def test_concurrent_billing_claim_and_receipt(pg_app):
                 cat, key, "subscription.canceled", event_id="end" + name, id=sub, status="canceled"
             ),
         )
+
+
+@pytest.mark.postgres
+def test_checkout_race_two_admins(pg_app, postgres_url):
+    fake = SandboxAPI()
+    fake.settings.database_url = postgres_url
+    app = create_app(fake.settings, OfflineAuth(), paddle=fake.paddle)
+    emails = ["admin-one@example.com", "admin-two@example.com"]
+    with app.state.session_factory.begin() as db:
+        org = Organization(name="Two billing admins")
+        db.add(org)
+        db.flush()
+        for email in emails:
+            add_staff(db, org, email, Role.ADMIN)
+    barrier = Barrier(2)
+    with TestClient(app) as client:
+
+        def checkout(email):
+            barrier.wait()
+            return client.post(
+                "/api/billing/checkout",
+                headers=headers(email),
+                json={"offer": "day_pass", "trial": False, "currency": "USD"},
+            )
+
+        fake.paddle.verify_configuration()
+        with ThreadPoolExecutor(2) as pool:
+            responses = list(pool.map(checkout, emails))
+        assert 201 in [r.status_code for r in responses]
+        assert all(r.status_code in (201, 409) for r in responses)
+        assert len(fake.transactions) == len(fake.customers) == 1

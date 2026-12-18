@@ -13,6 +13,10 @@ from backend.config import Settings
 from backend.errors import Problem
 
 
+class Rejected(Problem):
+    """Provider rejected a write before creating the requested resource."""
+
+
 class Paddle:
     def __init__(
         self, settings: Settings, catalog: Catalog, transport: httpx.BaseTransport | None = None
@@ -51,6 +55,8 @@ class Paddle:
             response = self.http.request(
                 "POST" if body is not None else "GET", path, json=body, params=params
             )
+            if body is not None and response.status_code in (400, 401, 403, 404, 422):
+                raise Rejected(503, "Paddle rejected the request. Refresh prices and try again.")
             response.raise_for_status()
             return response.json()
         except (httpx.HTTPError, ValueError):
@@ -64,6 +70,59 @@ class Paddle:
             if not pagination.get("has_more"):
                 return
             params["after"] = httpx.URL(pagination["next"]).params["after"]
+
+    def customers(self, email: str):
+        return list(self.pages("/customers", email=email))
+
+    def transactions(self, customer: str):
+        return self.pages("/transactions", customer_id=customer)
+
+    def subscriptions(self, customer: str):
+        return self.pages("/subscriptions", customer_id=customer)
+
+    def transaction(self, transaction: str):
+        return self.request("/transactions/" + transaction)["data"]
+
+    def new_customer(self, email: str, reference: str) -> dict[str, Any]:
+        return self.request("/customers", {"email": email, "custom_data": {"purchase": reference}})[
+            "data"
+        ]
+
+    def new_transaction(
+        self, customer: str, price: str, currency: str, reference: str
+    ) -> dict[str, Any]:
+        return self.request(
+            "/transactions",
+            {
+                "items": [{"price_id": price, "quantity": 1}],
+                "collection_mode": "automatic",
+                "customer_id": customer,
+                "currency_code": currency,
+                "custom_data": {"purchase": reference},
+            },
+        )["data"]
+
+    def verify_minimum(self, price: str, currency: str) -> None:
+        if currency not in self.minimums:
+            raise Problem(409, "Refresh prices to check this currency.")
+        response = self.request(
+            "/pricing-preview",
+            {"items": [{"price_id": price, "quantity": 1}], "currency_code": currency},
+        )["data"]
+        (line,) = response["details"]["line_items"]
+        if (
+            response["currency_code"] != currency
+            or int(line["totals"]["total"]) < self.minimums[currency]
+        ):
+            raise Problem(409, "The Day Pass is unavailable in this currency.")
+
+    def portal(self, customer: str, subscription: str) -> str:
+        return self.request(
+            f"/customers/{customer}/portal-sessions", {"subscription_ids": [subscription]}
+        )["data"]["urls"]["general"]["overview"]
+
+    def invoice(self, txn: str) -> str:
+        return self.request(f"/transactions/{txn}/invoice")["data"]["url"]
 
     def verify_configuration(self) -> None:
         if monotonic() < self._retry or not self._lock.acquire(blocking=False):

@@ -160,3 +160,80 @@ def deliver(factory, catalog, *events):
     with factory.begin() as db:
         while process_one(db, catalog):
             pass
+
+
+class SandboxAPI:
+    def __init__(self):
+        self.settings = sandbox()
+        self.paddle, _ = provider(self.settings, self.respond)
+        self.customers = {}
+        self.transactions = {}
+        self.subscriptions = {}
+        self.timeout = False
+        self.sessions = 0
+
+    def respond(self, request):
+        path = request.url.path
+        body = json.loads(request.content) if request.content else {}
+
+        def ok(data):
+            return httpx.Response(200, json={"data": data})
+
+        if path == "/pricing-preview":
+            return ok(
+                {"currency_code": "USD", "details": {"line_items": [{"totals": {"total": "100"}}]}}
+            )
+        if path == "/customers":
+            if not body:
+                return ok(
+                    [
+                        row
+                        for row in self.customers.values()
+                        if row["email"] == request.url.params["email"]
+                    ]
+                )
+            cid = f"ctm_{len(self.customers)}"
+            self.customers[cid] = {"id": cid, **body}
+            return ok(self.customers[cid])
+        if path == "/transactions" and body:
+            tid = f"txn_checkout{len(self.transactions)}"
+            (item,) = body.pop("items")
+            assert item["quantity"] == 1
+            self.transactions[tid] = {
+                "id": tid,
+                "origin": "api",
+                "status": "ready",
+                **body,
+                "items": [
+                    {
+                        "quantity": 1,
+                        "price": {
+                            "id": item["price_id"],
+                            "product_id": self.paddle.catalog.product,
+                        },
+                    }
+                ],
+            }
+            if self.timeout:
+                raise httpx.ReadTimeout("lost")
+            return ok(self.transactions[tid])
+        if path in ("/transactions", "/subscriptions"):
+            store = self.transactions if path == "/transactions" else self.subscriptions
+            return ok(
+                [
+                    row
+                    for row in store.values()
+                    if row["customer_id"] == request.url.params["customer_id"]
+                ]
+            )
+        if path.endswith("/invoice"):
+            return ok({"url": "https://invoice.example.com/receipt"})
+        if path.startswith("/transactions/"):
+            return ok(self.transactions[path.split("/")[-1]])
+        if path.endswith("/portal-sessions"):
+            self.sessions += 1
+            assert body["subscription_ids"] == ["sub_test"]
+            return ok(
+                {"urls": {"general": {"overview": f"https://portal.example.com/{self.sessions}"}}}
+            )
+        raise AssertionError(path)
