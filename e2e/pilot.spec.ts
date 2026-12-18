@@ -490,6 +490,8 @@ test('Viewer sees scoped recruitment and loses it at the grace deadline', async 
         subscription: {
           ...account.subscription,
           state: Date.now() < lockAt ? 'grace' : 'locked',
+          next_transition:
+            Date.now() < lockAt ? new Date(lockAt).toISOString() : null,
           locked_at: new Date(lockAt).toISOString(),
         },
       },
@@ -506,6 +508,16 @@ test('Viewer sees scoped recruitment and loses it at the grace deadline', async 
   await expect(
     page.getByRole('link', { name: 'Jobs', exact: true }),
   ).toHaveCount(0)
+  await page.unroute('**/api/me')
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await page.getByRole('link', { name: 'Jobs', exact: true }).click()
+  await expect(
+    page.getByRole('link', { name: /Viewer scope coordinator/ }),
+  ).toBeVisible()
+  await expect(
+    page.getByRole('link', { name: /Hidden admin posting/ }),
+  ).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'New job' })).toHaveCount(0)
 })
 
 test('workspace and public status fit a narrow viewport and keep keyboard focus visible', async ({

@@ -30,6 +30,8 @@ Set `PADDLE_ENVIRONMENT=sandbox` and fill the billing entries in [the example co
 
 The billing worker starts with `npm run dev`. When configured, it verifies the account, claims pending events and backfills missed events from Paddle every two minutes. Keep `/api/billing/webhook` pointed at the API. After correcting a missing link or conflict, retry its event with `uv run --all-packages --no-sync -m backend.billing_worker --retry EVENT_ID`. Review approved adjustments manually until refund and dispute rules are confirmed. Signature, replay, rollback, conflicting totals, tied updates and delivery order tests use synthetic events.
 
+Migration `0015` preserves the start of a screening pause when an expired payment arrives late. The API and screening worker use the same explicit billing environment. Keep that environment selected during credential rotation. Controlled clocks verified pass expiry, trial failure, paid renewal grace, cancellation, overlaps and recovery. Twelve Chromium tests covered the Viewer scope and public link through lockout and renewal.
+
 ## Local setup
 
 Run from the repository root in PowerShell with Python 3.13, uv, and Node.js:

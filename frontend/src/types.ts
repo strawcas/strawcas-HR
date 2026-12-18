@@ -20,7 +20,20 @@ export type JoinStatus = {
   requested_at: string
 }
 export type Subscription = {
-  plan: 'monthly' | 'six_months' | 'yearly' | null
+  plan: 'day_pass' | 'monthly' | 'six_months' | 'yearly' | null
+  next_transition: string | null
+  reason: string
+  trial_eligible: boolean
+  trial_end: string | null
+  pass_until: string | null
+  next_billed_at: string | null
+  scheduled_action: string | null
+  effective_at: string | null
+  status: string | null
+  can_subscribe: boolean
+  can_buy_pass: boolean
+  portal: boolean
+  invoice: boolean
   state: 'unsubscribed' | 'active' | 'grace' | 'locked'
   expires_at: string | null
   locked_at: string | null

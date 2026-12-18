@@ -46,6 +46,6 @@ def require_recruitment(
     if write and actor.role == Role.VIEWER:
         raise Problem(403, "Your role has read-only recruitment access.")
     org = organization(db, actor.organization_id)
-    if not permits_recruitment(org, utcnow()):
+    if not permits_recruitment(db, org, utcnow()):
         raise Problem(403, "Recruitment requires an active organization subscription.")
     return actor

@@ -51,7 +51,11 @@ def run(action: str, settings: Settings, *, renew: bool = False) -> str:
             email = TypeAdapter(EmailStr).validate_python(settings.dev_admin_email).lower()
         except ValidationError:
             raise ValueError("Set DEV_ADMIN_EMAIL to the designated staff test inbox.") from None
-    with Session(engine_for(settings.database_url), expire_on_commit=False) as db:
+    with Session(
+        engine_for(settings.database_url),
+        expire_on_commit=False,
+        info={"billing_environment": settings.paddle_environment},
+    ) as db:
         if action == "setup":
             setup(db, settings, email, renew=renew)
             return "The development organization is linked to its Monthly test subscription."

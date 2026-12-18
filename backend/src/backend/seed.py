@@ -12,7 +12,7 @@ from backend.job_models import Job, Publication
 from backend.jobs import new_job, stages
 from backend.screening_pause import resume_queue
 from backend.staff_models import Membership, Organization
-from backend.subscriptions import GRACE, Plan
+from backend.subscriptions import Plan, access
 
 
 def setup(db: Session, settings: Settings, email: str, *, renew: bool = False) -> Membership:
@@ -52,8 +52,9 @@ def setup(db: Session, settings: Settings, email: str, *, renew: bool = False) -
 def renew_monthly(db: Session, org: Organization) -> None:
     now = utcnow()
     expires = org.subscription_expires_at
-    if expires is not None and expires + GRACE < now:
-        resume_queue(db, org.id, expires + GRACE, now)
+    previous = access(db, org, now)
+    if previous.locked_at and not previous.allowed and previous.locked_at < now:
+        resume_queue(db, org.id, previous.locked_at, now)
     org.subscription_plan = Plan.MONTHLY
     org.subscription_expires_at = max(now, expires or now) + timedelta(days=30)
 

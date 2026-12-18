@@ -81,7 +81,7 @@ def claim_one(db: Session, now: datetime, application_id: str | None = None) -> 
         select(ScreeningRun)
         .join(Organization, Organization.id == ScreeningRun.organization_id)
         .where(
-            recruiting_organizations(now),
+            recruiting_organizations(db, now),
             or_(
                 and_(ScreeningRun.status == Status.PENDING, ScreeningRun.available_at <= now),
                 and_(ScreeningRun.status == Status.RUNNING, ScreeningRun.lease_until <= now),
@@ -457,7 +457,11 @@ def main() -> None:
         settings.openrouter_free_account_daily_limit = router.daily_limit()
     engine = engine_for(settings.database_url)
     worker = Worker(
-        sessionmaker(engine, expire_on_commit=False),
+        sessionmaker(
+            engine,
+            expire_on_commit=False,
+            info={"billing_environment": settings.paddle_environment},
+        ),
         router,
         SupabaseStorage(settings),
         recorder(settings),

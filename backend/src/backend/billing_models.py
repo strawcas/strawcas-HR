@@ -22,6 +22,7 @@ class Customer(Entity, Base):
     __table_args__ = (UniqueConstraint("environment", "organization_id"),)
 
     email: Mapped[str]
+    locked_since: Mapped[datetime | None] = mapped_column(UTCDateTime())
 
 
 class Purchase(Base):

@@ -95,7 +95,7 @@ def start(
     retry: bool = False,
 ) -> ScreeningRun:
     applicant, job, document = context(db, org, application_id, lock=True)
-    if not permits_recruitment(organization(db, org), utcnow()):
+    if not permits_recruitment(db, organization(db, org), utcnow()):
         raise Problem(403, "Recruitment requires an active organization subscription.")
     query = history(application_id, org)
     existing = db.scalar(query.where(ScreeningRun.request_key == key))
@@ -144,7 +144,7 @@ def reconcile_one(db: Session, settings: Settings, application_id: str | None = 
         .join(Organization, Organization.id == Job.organization_id)
         .where(
             Application.screening_pending.is_(True),
-            recruiting_organizations(utcnow()),
+            recruiting_organizations(db, utcnow()),
         )
         .order_by(Application.created_at)
         .limit(1)
@@ -156,7 +156,7 @@ def reconcile_one(db: Session, settings: Settings, application_id: str | None = 
         return False
     application_id, org = pending
     applicant, _, doc = context(db, org, application_id, lock=True)
-    if not permits_recruitment(organization(db, org), utcnow()):
+    if not permits_recruitment(db, organization(db, org), utcnow()):
         return False
     if not applicant.screening_pending:
         return False

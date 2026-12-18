@@ -62,7 +62,15 @@ def create_app(
     app.state.auth = auth or SupabaseAuth(settings)
     app.state.storage = storage or SupabaseStorage(settings)
     app.state.rate_limit = RateLimit(settings.submission_limit, settings.submission_window_seconds)
-    app.state.session_factory = sessionmaker(engine, expire_on_commit=False) if engine else None
+    app.state.session_factory = (
+        sessionmaker(
+            engine,
+            expire_on_commit=False,
+            info={"billing_environment": settings.paddle_environment},
+        )
+        if engine
+        else None
+    )
     app.state.extraction_rate_limit = RateLimit(
         settings.submission_limit, settings.submission_window_seconds
     )

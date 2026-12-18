@@ -26,7 +26,7 @@ from backend.staff import (
     update_organization,
 )
 from backend.staff_models import JoinCode, JoinRequest, Profile, Role, ViewerRecruiter
-from backend.subscriptions import GRACE, Plan, SubscriptionState, subscription_state
+from backend.subscriptions import Access, access
 from backend.supabase_auth import publishable
 
 router = APIRouter(prefix="/api")
@@ -76,19 +76,12 @@ class Requester(JoinStatus):
     email: str
 
 
-class SubscriptionView(BaseModel):
-    plan: Plan | None
-    state: SubscriptionState
-    expires_at: datetime | None
-    locked_at: datetime | None
-
-
 class Me(BaseModel):
     profile: ProfileView
     member: MemberView | None
     organization: OrganizationView | None
     join_requests: list[JoinStatus]
-    subscription: SubscriptionView | None
+    subscription: Access | None
     server_time: datetime
 
 
@@ -168,15 +161,7 @@ def me(db: Db, identity: Verified):
         db.commit()
     org = organization(db, member.organization_id) if member and member.state == "active" else None
     now = utcnow()
-    subscription = None
-    if org is not None:
-        expires = org.subscription_expires_at
-        subscription = SubscriptionView(
-            plan=Plan(org.subscription_plan) if org.subscription_plan else None,
-            state=subscription_state(org, now),
-            expires_at=expires,
-            locked_at=expires + GRACE if expires else None,
-        )
+    subscription = access(db, org, now) if org else None
     member_view = MemberView.model_validate(member) if member else None
     if member_view and member and member.role == Role.VIEWER:
         member_view.recruiter_ids = sorted(db.scalars(viewer_scope(member)))

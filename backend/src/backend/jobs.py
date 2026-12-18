@@ -44,7 +44,7 @@ def public_job(db: Session, public_id: str) -> Job:
 def check_public_access(db: Session, job: Job) -> None:
     org = organization(db, job.organization_id)
     now = utcnow()
-    if not is_open(job, now) or not permits_recruitment(org, now):
+    if not is_open(job, now) or not permits_recruitment(db, org, now):
         raise missing()
 
 

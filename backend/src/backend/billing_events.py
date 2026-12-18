@@ -14,7 +14,10 @@ from backend.billing_models import (
     Transaction,
 )
 from backend.billing_store import timestamp
+from backend.db import utcnow
+from backend.screening_pause import resume_queue
 from backend.staff import organization
+from backend.subscriptions import access
 
 
 class MissingLink(Exception):
@@ -40,8 +43,8 @@ def apply_event(db: Session, event: BillingEvent, catalog: Catalog) -> str:
         raise MissingLink
     org = organization(db, customer.organization_id, lock=True)
     event.organization_id = org.id
+    db.refresh(customer)
     if customer_event:
-        db.refresh(customer)
         if event.occurred_at > customer.occurred_at:
             customer.email = data["email"]
             customer.occurred_at = event.occurred_at
@@ -51,9 +54,25 @@ def apply_event(db: Session, event: BillingEvent, catalog: Catalog) -> str:
     price = catalog.price(data["price_id"])
     require(data["product_id"] == catalog.product and data["quantity"] == 1)
     require(data["collection_mode"] == "automatic")
-    if event.kind.startswith("subscription."):
-        return subscription(db, event, price, org.id)
-    return transaction(db, event, price, org.id)
+    db.info["billing_environment"] = env
+    now = utcnow()
+    before = access(db, org, now)
+    handler = subscription if event.kind.startswith("subscription.") else transaction
+    result = handler(db, event, price, org.id)
+    db.flush()
+    after = access(db, org, now)
+    if before.state != after.state or before.locked_at != after.locked_at:
+        event.access_change = f"{before.state} to {after.state}, access ends {after.locked_at}"
+    gap = customer.locked_since or before.locked_at
+    if not before.allowed and after.allowed and gap and gap < now:
+        resume_queue(db, org.id, gap, now)
+    if after.allowed:
+        customer.locked_since = None
+    elif before.allowed:
+        customer.locked_since = now
+    elif gap:
+        customer.locked_since = gap
+    return result
 
 
 def adjustment(db: Session, event: BillingEvent, org: str) -> str:
@@ -162,6 +181,8 @@ def subscription(db: Session, event: BillingEvent, price: Price, org: str) -> st
     change = d.get("scheduled_change") or {}
     row.action = change.get("action")
     row.effective_at = optional_time(change.get("effective_at"))
+    if row.action in ("pause", "cancel"):
+        require(row.effective_at)
     if status in ("canceled", "paused"):
         row.action = "cancel" if status == "canceled" else "pause"
         row.effective_at = optional_time(d.get(status + "_at")) or event.occurred_at

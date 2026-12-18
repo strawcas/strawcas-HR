@@ -49,21 +49,12 @@ function Workspace() {
   const me = useResource<Me>(token ? '/me' : null, token)
   const refresh = me.reload
   const subscription = me.data?.subscription
-  const next =
-    subscription?.state === 'active'
-      ? subscription.expires_at
-      : subscription?.state === 'grace'
-        ? subscription.locked_at
-        : null
+  const next = subscription?.next_transition
   const serverTime = me.data?.server_time
-  const transition = next && `${me.data?.organization?.id}:${next}`
+  const transition = next && `${serverTime}:${next}`
+  const [denied, setDenied] = useState<string>()
   const [passed, setPassed] = useState<string | null>(null)
-  const state =
-    transition && passed === transition
-      ? subscription?.state === 'active'
-        ? 'grace'
-        : 'locked'
-      : subscription?.state
+  const state = subscription?.state
   useEffect(() => {
     if (!next || !serverTime || !transition || passed === transition) return
     const delay = Math.max(0, Date.parse(next) - Date.parse(serverTime))
@@ -86,13 +77,17 @@ function Workspace() {
     return () => window.clearInterval(poll)
   }, [pending, memberId, refresh])
   useEffect(() => {
-    window.addEventListener(accessChanged, refresh)
+    const recheck = () => {
+      setDenied(serverTime)
+      refresh()
+    }
+    window.addEventListener(accessChanged, recheck)
     window.addEventListener('focus', refresh)
     return () => {
-      window.removeEventListener(accessChanged, refresh)
+      window.removeEventListener(accessChanged, recheck)
       window.removeEventListener('focus', refresh)
     }
-  }, [refresh])
+  }, [refresh, serverTime])
   const signOut = () => {
     void client?.auth.signOut({ scope: 'local' })
   }
@@ -140,7 +135,12 @@ function Workspace() {
         </main>
       </div>
     )
-  if (!me.data || !token)
+  if (
+    !me.data ||
+    !token ||
+    (me.loading &&
+      (denied === serverTime || (transition && passed === transition)))
+  )
     return (
       <div className="authentication">
         <Brand />
