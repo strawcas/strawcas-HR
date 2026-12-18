@@ -22,6 +22,12 @@ The original email stayed active after the first confirmation. The second confir
 
 The live signup code reuse check passed. The API rejected the used code about 4 minutes and 14 seconds after issuance, well within the ten-minute window. The test account still had one session and its last sign-in time was unchanged.
 
+## Paddle sandbox billing
+
+[Implementation plan and evidence](PLAN_PADDLE.md). Migration `0014` adds six private tables. The upgrade, fixture preservation, unique purchase, customer and subscription constraints, restricted roles and development reset passed on disposable PostgreSQL. The first phase passed 142 offline Python tests and 11 PostgreSQL tests.
+
+Set `PADDLE_ENVIRONMENT=sandbox` and fill the billing entries in [the example configuration](../.env.example) only with verified sandbox values. Use a platform-only notification destination for the events in Phase 2. The API checks the token, link, destination, signing secret, catalog and currency minimums before enabling checkout. Leave billing settings empty to run without Paddle. The CLI key is separate.
+
 ## Local setup
 
 Run from the repository root in PowerShell with Python 3.13, uv, and Node.js:

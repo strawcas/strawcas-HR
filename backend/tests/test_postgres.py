@@ -10,6 +10,7 @@ from backend.ai_quota import Quota
 from backend.api import create_app
 from backend.application_models import Application, Document
 from backend.audit import Audit
+from backend.billing_models import Customer, Purchase, Subscription
 from backend.config import Settings
 from backend.db import engine_for, utcnow
 from backend.demo_models import Confirmation, DemoRequest
@@ -34,6 +35,51 @@ from sqlalchemy.orm import Session
 LEGACY_APPLICANT = "legacy-pilot-applicant"
 
 
+@pytest.mark.postgres
+def test_billing_uniqueness(pg_app):
+    with pg_app.state.session_factory() as db:
+        now = utcnow()
+        shared = dict(environment="sandbox", organization_id="pilot-primary")
+        for model, fields in (
+            (Customer, dict(occurred_at=now, email="test@example.com")),
+            (
+                Purchase,
+                dict(admin_id=ADMIN, offer="monthly", price_id="price", product_id="product"),
+            ),
+            (
+                Subscription,
+                dict(
+                    transaction_id="txn",
+                    started_at=now,
+                    occurred_at=now,
+                    offer="monthly",
+                    price_id="price",
+                    product_id="product",
+                    customer_id="customer",
+                    status="active",
+                    currency="USD",
+                    amount=1000,
+                ),
+            ),
+        ):
+            db.add(model(id="one", **shared, **fields))
+            db.flush()
+            with pytest.raises(IntegrityError), db.begin_nested():
+                db.add(model(id="two", **shared, **fields))
+                db.flush()
+        with pytest.raises(IntegrityError), db.begin_nested():
+            db.add(
+                Customer(
+                    id="one",
+                    environment="sandbox",
+                    organization_id="pilot-secondary",
+                    occurred_at=now,
+                    email="other@example.com",
+                )
+            )
+            db.flush()
+
+
 @pytest.fixture(scope="module")
 def pg_app(postgres_url):
     config = Config("alembic.ini")
@@ -41,7 +87,7 @@ def pg_app(postgres_url):
     command.upgrade(config, "head")
     engine = engine_for(postgres_url)
     with engine.connect() as connection:
-        assert connection.scalar(text("select version_num from alembic_version")) == "0013"
+        assert connection.scalar(text("select version_num from alembic_version")) == "0014"
     command.downgrade(config, "base")
     command.upgrade(config, "0005")
     with engine.begin() as db:
@@ -127,8 +173,16 @@ def pg_app(postgres_url):
     with engine.begin() as db:
         assert db.scalar(text("SELECT version_num FROM alembic_version")) == "0009"
         db.execute(text("DELETE FROM memberships WHERE id = 'ambiguous-admin'"))
+    command.upgrade(config, "0013")
+    with engine.begin() as db:
+        db.execute(
+            text(
+                "UPDATE organizations SET subscription_plan = 'monthly', subscription_expires_at = now() + interval '1 year'"
+            )
+        )
     command.upgrade(config, "head")
     with Session(engine) as db:
+        assert db.get_one(Organization, "pilot-primary").subscription_plan == "monthly"
         assert db.get_one(Application, LEGACY_APPLICANT).name == "Legacy Applicant"
         assert db.get_one(Job, "legacy-job").creator_id == RECRUITER
         run = db.get_one(ScreeningRun, run_id)
@@ -149,6 +203,12 @@ def pg_app(postgres_url):
             "organization_join_requests",
             "viewer_recruiters",
             "subscription_lockouts",
+            "billing_customers",
+            "billing_purchases",
+            "billing_subscriptions",
+            "billing_transactions",
+            "billing_adjustments",
+            "billing_events",
         ):
             assert connection.scalar(
                 text("""
@@ -293,6 +353,11 @@ def test_development_reset_previews_and_clears_only_app_data(pg_app, postgres_ur
         with engine.connect() as db:
             staff_count = db.scalar(text("SELECT count(*) FROM public.memberships"))
             db.execute(
+                text(
+                    "INSERT INTO billing_customers VALUES ('billing@example.com','sandbox','fixture','pilot-primary',now())"
+                )
+            )
+            db.execute(
                 text("CREATE TABLE public.reset_protected (job_id text REFERENCES jobs(id))")
             )
             with pytest.raises(DBAPIError), db.begin_nested():
@@ -317,7 +382,8 @@ def test_development_reset_previews_and_clears_only_app_data(pg_app, postgres_ur
             for table in counts:
                 assert db.scalar(text(f"SELECT count(*) FROM public.{table}")) == 0
             assert db.scalar(text("SELECT count(*) FROM public.memberships")) == staff_count
-            assert db.scalar(text("SELECT version_num FROM public.alembic_version")) == "0013"
+            assert db.scalar(text("SELECT version_num FROM public.alembic_version")) == "0014"
+            assert db.scalar(text("SELECT count(*) FROM billing_customers WHERE id='fixture'")) == 1
             saved = json.loads(manifest.read_text(encoding="utf-8"))
             assert saved["bucket"] == "pilot-resumes"
             assert "resumes/legacy-pilot-resume" in saved["object_keys"]

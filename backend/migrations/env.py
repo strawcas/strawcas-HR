@@ -6,6 +6,7 @@ from backend import (
     ai_quota,
     application_models,
     audit,
+    billing_models,
     demo_models,
     extraction_models,
     job_models,
@@ -19,6 +20,7 @@ assert ai_quota.QuotaGuard.metadata is Base.metadata
 assert extraction_models.ExtractionReceipt.metadata is Base.metadata
 assert screening_models.ScreeningRun.metadata is Base.metadata
 assert demo_models.DemoRequest.metadata is Base.metadata
+assert billing_models.BillingEvent.metadata is Base.metadata
 database_url: str = context.config.attributes.get("database_url") or Settings().database_url
 if not database_url:
     raise ValueError("DATABASE_URL is required for migrations.")

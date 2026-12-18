@@ -53,6 +53,11 @@ Screening uses OpenRouter Chat Completions for résumé extraction and the LangG
 
 Use deterministic logic where reasoning and agentic capabilities are unnecessary. Use direct LLM calls with structured outputs for tasks that do not require agent orchestration.
 
+## Organization billing
+
+- Paddle Billing handles checkout, recurring collection, invoices and the customer portal.
+- Paddle.js provides localized price previews and overlay checkout. FastAPI uses the Paddle Python SDK to verify signed notifications and HTTPX for the Paddle API. A separate worker processes durable events in PostgreSQL.
+
 ## Email Integration
 
 - Hostinger Business Email — Email hosting

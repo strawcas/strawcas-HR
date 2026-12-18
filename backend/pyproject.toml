@@ -12,6 +12,7 @@ dependencies = [
     "fastapi>=0.165.2",
     "httpx",
     "langfuse",
+    "paddle-python-sdk>=1.20.1",
     "psycopg[binary]",
     "pydantic-settings",
     "pydantic[email]",

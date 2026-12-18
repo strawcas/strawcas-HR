@@ -11,6 +11,8 @@ from backend.account_routes import router as account_router
 from backend.ai_quota import Quota
 from backend.ai_telemetry import Record, recorder
 from backend.application_routes import router as applications_router
+from backend.billing_catalog import catalog_for
+from backend.billing_routes import router as billing_router
 from backend.config import Settings
 from backend.dashboard import router as dashboard_router
 from backend.db import engine_for
@@ -21,6 +23,7 @@ from backend.forms import RateLimit
 from backend.hostinger_smtp import HostingerSMTP, SendConfirmation
 from backend.job_routes import router as jobs_router
 from backend.openrouter import OpenRouter, RateLimited
+from backend.paddle_client import Paddle
 from backend.pipeline_routes import router as pipeline_router
 from backend.screening_routes import router as screening_router
 from backend.staff_routes import router as staff_router
@@ -34,21 +37,28 @@ def create_app(
     storage: Storage | None = None,
     *,
     openrouter: OpenRouter | None = None,
+    paddle: Paddle | None = None,
     ai_record: Record | None = None,
     send_demo_confirmation: SendConfirmation | None = None,
 ) -> FastAPI:
     engine = engine_for(settings.database_url) if settings.database_url else None
+    catalog = catalog_for(settings)
+    if paddle is None and catalog:
+        paddle = Paddle(settings, catalog)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         try:
             yield
         finally:
+            if paddle is not None:
+                paddle.http.close()
             if engine is not None:
                 engine.dispose()
 
     app = FastAPI(title="Strawcas HR", lifespan=lifespan)
     app.state.settings = settings
+    app.state.paddle = paddle
     app.state.auth = auth or SupabaseAuth(settings)
     app.state.storage = storage or SupabaseStorage(settings)
     app.state.rate_limit = RateLimit(settings.submission_limit, settings.submission_window_seconds)
@@ -98,6 +108,7 @@ def create_app(
 
     for router in (
         account_router,
+        billing_router,
         staff_router,
         jobs_router,
         applications_router,

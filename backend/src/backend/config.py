@@ -26,6 +26,15 @@ class Settings(BaseSettings):
     dev_organization_name: str = "Strawcas Demo"
     dev_admin_email: str = ""
     app_origin: str = "http://localhost:5173"
+    paddle_environment: str = ""
+    paddle_client_token: str = ""
+    paddle_api_key: SecretStr = SecretStr("")
+    paddle_webhook_secret: SecretStr = SecretStr("")
+    paddle_sandbox_product_id: str = ""
+    paddle_sandbox_prices: str = ""
+    paddle_sandbox_checkout_url: str = ""
+    paddle_sandbox_webhook_url: str = ""
+    paddle_sandbox_destination_id: str = ""
     submission_limit: int = 12
     submission_window_seconds: int = 600
     demo_submission_limit: PositiveInt = 5
