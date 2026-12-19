@@ -1,6 +1,6 @@
 import pytest
 from backend.api import create_app
-from backend.billing_models import Purchase
+from backend.billing_models import Purchase, Subscription, Transaction
 from backend.db import Base
 from backend.offline import ADMIN, OfflineAuth, demo_staff
 from backend.paddle_client import Rejected
@@ -131,9 +131,22 @@ def test_lost_response_decline_pass_trial_and_portal(shop):
     )
     fake.subscriptions["sub_test"] = {"id": "sub_test", "customer_id": "ctm_0"}
     assert pay(TRIAL).status_code == 409
-    assert (
-        client.post(PORTAL, headers=A).json()["url"] != client.post(PORTAL, headers=A).json()["url"]
+    original = client.post(PORTAL, headers=A).json()["url"]
+    update = notification(
+        cat,
+        "monthly_trial",
+        event_id="update",
+        id="txn_update",
+        customer_id="ctm_0",
+        origin="subscription_payment_method_change",
     )
+    fake.transactions["txn_update"] = update["data"]
+    assert client.post(PORTAL, headers=A).status_code == 200
+    deliver(factory, cat, update)
+    with factory() as db:
+        assert db.get_one(Transaction, ("sandbox", "txn_update")).amount == 0
+        assert db.get_one(Subscription, ("sandbox", "sub_test")).paid_until is None
+    assert client.post(PORTAL, headers=A).json()["url"] != original
     deliver(
         factory,
         cat,
@@ -152,7 +165,30 @@ def test_lost_response_decline_pass_trial_and_portal(shop):
         assert db.scalar(select(Purchase.price_id).filter_by(open=True)) == cat.ids["monthly"]
     fake.transactions["foreign"] = {"id": "foreign", "customer_id": "ctm_0"}
     assert client.post(PORTAL, headers=A).status_code == 409
-    assert fake.sessions == 2
+    assert fake.sessions == 3
+
+
+def test_localized_reservation_requires_full_quote(shop):
+    client, fake = shop
+    factory = client.app.state.session_factory
+    attempt = client.post(CHECKOUT, headers=A, json=dict(PASS, currency="EUR")).json()
+    for amount in ("1", "89"):
+        raw = notification(
+            fake.paddle.catalog,
+            id=attempt["transaction_id"],
+            event_id="eur" + amount,
+            customer_id="ctm_0",
+            currency_code="EUR",
+            custom_data={"purchase": attempt["attempt_id"]},
+        )
+        details = raw["data"]["details"]
+        details["totals"].update(currency_code="EUR", grand_total=amount)
+        details["line_items"][0]["totals"].update(subtotal=amount, total=amount)
+        deliver(factory, fake.paddle.catalog, raw)
+        with factory() as db:
+            purchase = db.get_one(Purchase, attempt["attempt_id"])
+            assert (purchase.currency, purchase.quoted_amount) == ("EUR", 89)
+            assert purchase.outcome == ("pending" if amount == "1" else "confirmed")
 
 
 def test_unlinked_customer_and_abandonment(shop):

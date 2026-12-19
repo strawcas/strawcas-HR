@@ -3,7 +3,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from backend.billing_catalog import Offer
+from backend.billing_catalog import PAYMENT_UPDATE, Offer
 from backend.billing_models import Customer, Purchase, Subscription, Transaction
 from backend.db import utcnow
 from backend.errors import Problem, conflict, missing
@@ -78,6 +78,7 @@ def checkout(
         environment=env,
         organization_id=actor.organization_id,
         admin_id=actor.id,
+        currency=currency,
         customer_id=customer.id if customer else None,
         offer=offer,
         price_id=price,
@@ -88,8 +89,8 @@ def checkout(
     try:
         if currency not in paddle.minimums:
             raise conflict("Refresh prices to check this currency.")
-        if offer == Offer.PASS:
-            paddle.verify_minimum(price, currency)
+        attempt.quoted_amount = paddle.quote(price, currency)
+        db.commit()
         if customer:
             check_history(db, actor, paddle, customer)
         elif paddle.customers(email):
@@ -192,10 +193,15 @@ def resume(
         row = candidates[0]
     validate_transaction(attempt, row)
     if row["status"] != "canceled":
-        if currency and row["currency_code"] != currency:
+        if row["currency_code"] != attempt.currency or (
+            currency and row["currency_code"] != currency
+        ):
             raise conflict("Checkout currency changed. Refresh prices.")
-        if attempt.offer == Offer.PASS:
-            paddle.verify_minimum(attempt.price_id, row["currency_code"])
+        if (
+            price == attempt.price_id
+            and paddle.quote(price, row["currency_code"]) != attempt.quoted_amount
+        ):
+            raise conflict("Checkout amount changed. Refresh prices.")
     lock_admin(db, actor.organization_id, actor.id)
     db.refresh(attempt)
     customer = customer_for(db, actor, paddle)
@@ -267,6 +273,15 @@ def check_history(db: Session, actor: Membership, paddle: Paddle, customer: Cust
         (paddle.subscriptions(customer.id), subs),
     ):
         for row in records:
+            if (
+                allowed is txns
+                and row["id"] not in txns
+                and row["customer_id"] == customer.id
+                and row.get("subscription_id") in subs
+                and row.get("origin") == PAYMENT_UPDATE
+                and row.get("details", {}).get("totals", {}).get("grand_total") == "0"
+            ):
+                continue
             if row["id"] not in allowed or row["customer_id"] != customer.id:
                 raise conflict(MISMATCH)
             allowed.remove(row["id"])

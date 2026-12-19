@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import JSON, ForeignKey, Index, UniqueConstraint, text
+from sqlalchemy import JSON, ForeignKey, Index, String, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.audit import new_id
@@ -43,6 +43,8 @@ class Purchase(Base):
     environment: Mapped[str]
     organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"))
     admin_id: Mapped[str]
+    currency: Mapped[str | None] = mapped_column(String(3))
+    quoted_amount: Mapped[int | None]
     offer: Mapped[str]
     price_id: Mapped[str]
     product_id: Mapped[str]

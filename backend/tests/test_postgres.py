@@ -98,7 +98,7 @@ def pg_app(postgres_url):
     command.upgrade(config, "head")
     engine = engine_for(postgres_url)
     with engine.connect() as connection:
-        assert connection.scalar(text("select version_num from alembic_version")) == "0015"
+        assert connection.scalar(text("select version_num from alembic_version")) == "0016"
     command.downgrade(config, "base")
     command.upgrade(config, "0005")
     with engine.begin() as db:
@@ -393,7 +393,7 @@ def test_development_reset_previews_and_clears_only_app_data(pg_app, postgres_ur
             for table in counts:
                 assert db.scalar(text(f"SELECT count(*) FROM public.{table}")) == 0
             assert db.scalar(text("SELECT count(*) FROM public.memberships")) == staff_count
-            assert db.scalar(text("SELECT version_num FROM public.alembic_version")) == "0015"
+            assert db.scalar(text("SELECT version_num FROM public.alembic_version")) == "0016"
             assert db.scalar(text("SELECT count(*) FROM billing_customers WHERE id='fixture'")) == 1
             saved = json.loads(manifest.read_text(encoding="utf-8"))
             assert saved["bucket"] == "pilot-resumes"
@@ -787,6 +787,8 @@ def test_concurrent_billing_claim_and_receipt(pg_app):
             db.add(
                 Purchase(
                     id=name,
+                    currency="USD",
+                    quoted_amount=0 if not index else 7200,
                     customer_id="ctm_test",
                     organization_id="paddle-race",
                     environment="sandbox",

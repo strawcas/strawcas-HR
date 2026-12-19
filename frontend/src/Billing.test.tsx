@@ -137,6 +137,10 @@ test('localized four offers, authenticated price selection, failure and close me
       .getAllByRole<HTMLButtonElement>('button')
       .every((button) => button.disabled),
   ).toBe(true)
+  act(() => {
+    window.dispatchEvent(new Event('online'))
+  })
+  await screen.findByText('£ monthly')
   act(() => sdk.callback({ name: 'checkout.payment.failed' }))
   expect(screen.getByText(/unsuccessful/)).toBeTruthy()
   act(() => sdk.callback({ name: 'checkout.closed' }))

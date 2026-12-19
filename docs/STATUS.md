@@ -36,6 +36,12 @@ Only active Admins can reserve a purchase, reopen an unpaid transaction or reque
 
 Public `/pricing` and Subscription settings share four options. Paddle.js detects the country when a trusted location is unavailable. Admins can reopen verified links at `/checkout`. The `/welcome` page waits for the specific purchase to be confirmed. Thirty-two Vitest tests passed. Chromium exercised checkout, decline, retry, link authorization, confirmation and narrow-screen member access with a local Paddle stand-in. Portal changes and actual payments still need sandbox verification.
 
+Migration `0016` stores the checkout currency and quoted amount. The whole-build review led to three fixes. Initial payments must match the reservation, zero-value payment-method updates leave access and portal ownership intact, and refreshing prices preserves checkout callbacks. Independent review found no remaining merge blockers.
+
+On 19 December 2026, `npm run check` passed in an isolated copy without `.env` or Docker access. All 156 Python tests (86.27% coverage), 32 Vitest tests (92.94% line coverage) and 29 Chromium tests passed. `npm run check:postgres` passed 13 tests on disposable PostgreSQL through `0016`. `npm run build` succeeded. No real charges or paid model calls were made.
+
+[Sandbox acceptance](PLAN_PADDLE.md#verification-record--19-december-2026) remains open. The read-only inventory was empty. Tax, currency conversion and balance settings need access review before catalog setup. The development migration, HTTPS endpoints, synthetic organizations and end-to-end checkout remain pending. Keep billing disabled until configured. Refund policy, term switching and live approval remain open.
+
 ## Local setup
 
 Run from the repository root in PowerShell with Python 3.13, uv, and Node.js:

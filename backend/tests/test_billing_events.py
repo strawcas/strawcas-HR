@@ -137,6 +137,13 @@ def test_conflicts_and_reconciliation(pilot):
     deliver(factory, cat, low)
     with factory() as db:
         assert db.get_one(BillingEvent, ("sandbox", "underpaid")).outcome == "conflict"
+    low["event_id"] = "foreign_currency"
+    low["data"]["currency_code"] = "EUR"
+    low["data"]["details"]["totals"]["currency_code"] = "EUR"
+    deliver(factory, cat, low)
+    with factory() as db:
+        assert db.get_one(BillingEvent, ("sandbox", "foreign_currency")).outcome == "conflict"
+        assert not db.scalar(select(Transaction))
     assert recover(factory, paddle) == "recovered"
     deliver(
         factory,

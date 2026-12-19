@@ -60,6 +60,12 @@ export function Pricing({ workspace }: { workspace?: Workspace }) {
   const detach = useRef<(() => void) | undefined>(undefined)
   useEffect(() => {
     mounted.current = true
+    return () => {
+      mounted.current = false
+      detach.current?.()
+    }
+  }, [])
+  useEffect(() => {
     let current = true
     const refresh = () => {
       setPreview(undefined)
@@ -79,8 +85,6 @@ export function Pricing({ workspace }: { workspace?: Workspace }) {
     window.addEventListener('online', refresh)
     return () => {
       current = false
-      mounted.current = false
-      detach.current?.()
       window.clearTimeout(expiry)
       window.removeEventListener('online', refresh)
     }

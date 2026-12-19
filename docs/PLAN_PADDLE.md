@@ -109,7 +109,7 @@ Use **Buy day pass** and **Subscribe** to open `Paddle.Checkout.open()` by trans
 
 Run the following in order. Record each [sandbox criterion](PADDLE.md#4-sandbox-verification) with expected and observed results, relevant IDs, delivery status, stored state and actual access. Separate controlled-clock tests, simulations and observed sandbox transactions. Resolve failures before dependent checks. Document unavailable evidence without secrets or personal data.
 
-- [ ] From PowerShell, `npm run check` passes offline without Docker or `.env`, including both 80% coverage gates and Playwright. `npm run check:postgres` passes on disposable PostgreSQL and `npm run build` produces the frontend bundle. Automated checks make zero calls to external services.
+- [x] From PowerShell, `npm run check` passes offline without Docker or `.env`, including both 80% coverage gates and Playwright. `npm run check:postgres` passes on disposable PostgreSQL and `npm run build` produces the frontend bundle. Automated checks make zero calls to external services.
 - [ ] Verify the designated development database and synthetic test identities before `npm run db:migrate`. Preserve `straworg`, its Monthly fixture and the legacy seed key. Use separate test organizations for first trials, conversion, failed renewals and scheduled cancellation.
 - [ ] Use `paddle-sandbox` to read `GET /settings/checkout-payment-methods`, `GET /settings/tax`, `GET /settings/balance-currency` and inspect **My account → Settings → Currencies**. Report results and obtain approval before changing these settings.
 - [ ] Use `paddle-sandbox` to inventory all products and prices first. Reuse exact matches, report conflicts and create only missing approved entries. Read back one product and seven prices. Record the real environment, IDs, option, cycle, trial, quantity, currency, amount and approved overrides for both recurring variants. Never fabricate IDs.
@@ -121,9 +121,34 @@ Run the following in order. Record each [sandbox criterion](PADDLE.md#4-sandbox-
 - [ ] Confirm successful deliveries under **Events → Notifications** and compare Paddle with the authorized data layer. Replay older events. Check the correct Admin portal, invoices, payment options, pass receipt and denial cases.
 - [ ] On the paid sandbox subscription only, [change Monthly to Yearly](https://developer.paddle.com/build/subscriptions/replace-products-prices-upgrade-downgrade/) immediately with `do_not_bill`. Verify `subscription.updated`, same product, new price, uninterrupted access and no charge. Then [schedule cancellation](https://developer.paddle.com/api-reference/subscriptions/cancel-subscription/) for `next_billing_period`, verify continued access and the pending date, and cancel immediately. Confirm `subscription.canceled`, stored status and access.
 - [ ] On a different subscription, observe scheduled cancellation through its effective date, checking before, at and after. Separately verify whether a future term change preserves the renewal date and quoted total with no early charge or credit. Only if proven, add and test an Admin confirmation showing the next amount and date. Otherwise defer switching. Never expose the immediate test change in the app.
-- [ ] Complete the whole-build review, repeat the three root checks after fixes and record results, costs and gaps. Preserve destinations, secrets, catalog, customers, transactions, subscriptions and corresponding database history. Only an unrelated, explicitly identified simulator artifact may be removed with prior developer approval.
+- [x] Complete the whole-build review, repeat the three root checks after fixes and record results, costs and gaps. Preserve destinations, secrets, catalog, customers, transactions, subscriptions and corresponding database history. Only an unrelated, explicitly identified simulator artifact may be removed with prior developer approval.
 
 If setup is blocked, record the exact operation and permission. Use **My account → Settings → Authentication** for the sandbox key or client token, **Catalog → Products** for missing catalog access, **Checkout → Checkout settings** for the confirmed non-localhost link (`checkout_settings.write`), and **Events → Notifications** for the destination and signing secret. Keep secrets in ignored configuration.
+
+### Verification record · 19 December 2026
+
+Read-only sandbox checks found no active or archived products or prices. Checkout methods include Apple Pay, Bancontact, cards and PayPal. Paddle returned minimum transaction amounts of USD 0.70, GBP 0.55, EUR 0.65 and AUD 1.10. These limits alone do not establish which conversions are enabled or what checkout will charge.
+
+The sandbox key lacks `tax_settings.read` for `GET /settings/tax` and `currency_conversion.read` for currency conversion settings. Paddle denied `GET /settings/balance-currency` without identifying a specific permission. Review [sandbox key access](https://sandbox-vendors.paddle.com/authentication-v2) and confirm tax treatment and enabled currencies before creating the catalog.
+
+The owner deferred the checkout and webhook URLs and synthetic test organizations. No hosted database migration, account change, provider simulation, payment or paid model call was made. There are no sandbox purchase IDs, deliveries, stored purchase records or resulting access changes to report. The following observations use synthetic records and stand-ins unless a sandbox read is explicitly described.
+
+| [Criterion](PADDLE.md#4-sandbox-verification) | Expected result | Local evidence and remaining sandbox work |
+| --- | --- | --- |
+| 1 | All settings belong to sandbox | Missing and mixed settings disabled billing. Verify the token, link and signed destination together. |
+| 2 | Four offers match checkout by country | Tests covered formatted previews, tax changes, missing location and minimums. The empty sandbox catalog prevents PH, GB, IE and AU comparisons. |
+| 3 | US$1 buys exactly 24 hours in PH | Controlled time verified expiry from completion, replay safety and no grace. Verify the address, USD total and one-time charge in checkout. |
+| 4 | Only verified success unlocks the buyer | Chromium exercised decline, retry and pending confirmation. Both card outcomes await sandbox delivery. |
+| 5 | No duplicate or shortened entitlement | Two Admins raced on PostgreSQL and created one transaction with a stand-in. Overlap tests preserved access. Repeat in sandbox. |
+| 6 | One trial per organization | Tests checked trial eligibility after a pass and standard prices for returning subscribers. Verify all three trial variants and resubscription. |
+| 7 | No unpaid pass or first-charge grace | Synthetic failures and controlled deadlines denied access even after a previous pass. Repeat with missing and declined payments. |
+| 8 | Paid Monthly conversion and recovery | A synthetic paid term, failed renewals and recovery updated stored access. Observe a real sandbox conversion and subsequent decline. |
+| 9 | Verified events match provider history | Signature, recovery, duplicate and stale-event tests passed. Compare actual notification deliveries with stored records. |
+| 10 | Only authorized Admins get billing links | Stand-ins verified portal isolation, payment-method changes and pass invoices. Open the actual portal and invoice in sandbox. |
+| 11 | Immediate test change keeps access without charge | No paid sandbox subscription exists for this test. The app offers no immediate switch. |
+| 12 | Scheduled then immediate cancellation | Synthetic cancellation stopped subscription access and preserved an overlapping pass. Check both actions on the paid sandbox subscription. |
+| 13 | Scheduled cancellation takes effect on time | Verify the effective date on a separate subscription. Term switching stays deferred pending proof of the future date and charge. |
+| 14 | Seven days of paid renewal grace | Controlled clocks verified the fixed deadline, lockout and recovery. Staff, public links and screening were tested locally. No sandbox transitions were observed. |
 
 ## Separate live review
 

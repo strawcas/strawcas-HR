@@ -9,6 +9,7 @@ from paddle_billing.Environment import Environment
 from backend.config import Settings
 
 SANDBOX = Environment.SANDBOX.value
+PAYMENT_UPDATE = "subscription_payment_method_change"
 EVENTS = {
     "customer.created",
     "customer.updated",

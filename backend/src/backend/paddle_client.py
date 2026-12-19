@@ -102,19 +102,33 @@ class Paddle:
             },
         )["data"]
 
-    def verify_minimum(self, price: str, currency: str) -> None:
+    def quote(self, price: str, currency: str) -> int:
         if currency not in self.minimums:
             raise Problem(409, "Refresh prices to check this currency.")
+        variant = self.catalog.price(price)
+        if variant.trial:
+            return 0
+        if currency == "USD":
+            amount = int(variant.amount)
+            if amount < self.minimums[currency]:
+                raise Problem(409, "Price below the minimum payment for this currency.")
+            return amount
         response = self.request(
             "/pricing-preview",
             {"items": [{"price_id": price, "quantity": 1}], "currency_code": currency},
         )["data"]
-        (line,) = response["details"]["line_items"]
-        if (
-            response["currency_code"] != currency
-            or int(line["totals"]["total"]) < self.minimums[currency]
-        ):
-            raise Problem(409, "The Day Pass is unavailable in this currency.")
+        try:
+            (line,) = response["details"]["line_items"]
+            total = int(line["totals"]["total"])
+            if (
+                response["currency_code"] != currency
+                or line["price"]["id"] != price
+                or total < self.minimums[currency]
+            ):
+                raise ValueError
+            return total
+        except (TypeError, ValueError, KeyError):
+            raise Problem(409, "The price is unavailable in this currency.") from None
 
     def portal(self, customer: str, subscription: str) -> str:
         return self.request(

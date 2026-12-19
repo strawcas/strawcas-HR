@@ -4,7 +4,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from backend.billing_catalog import Catalog, Offer, Price
+from backend.billing_catalog import PAYMENT_UPDATE, Catalog, Offer, Price
 from backend.billing_models import (
     Adjustment,
     BillingEvent,
@@ -215,7 +215,7 @@ def transaction(db: Session, event: BillingEvent, price: Price, org: str) -> str
     period = d.get("billing_period") or {}
     start, end = optional_time(period.get("starts_at")), optional_time(period.get("ends_at"))
     pass_until = None
-    if d["origin"] == "subscription_recurring":
+    if d["origin"] in ("subscription_recurring", PAYMENT_UPDATE):
         sub = db.get(Subscription, (env, sub_id)) if sub_id else None
         if not sub:
             raise MissingLink
@@ -226,12 +226,15 @@ def transaction(db: Session, event: BillingEvent, price: Price, org: str) -> str
             and price.offer != Offer.PASS
             and sub.currency == d["currency"]
         )
-        if completed:
+        if d["origin"] == PAYMENT_UPDATE:
+            require(amount == 0)
+        elif completed:
             if not (amount > 0 and start and end and sub.started_at <= start < end):
                 raise ValueError
             sub.paid_until = max(sub.paid_until or end, end)
     else:
         attempt = purchase_for(db, env, d["id"], org, d)
+        require(attempt.currency == d["currency"] and attempt.quoted_amount in (subtotal, amount))
         require(attempt.open and attempt.id == d["reference"] and d["origin"] == "api")
         if not completed:
             attempt.outcome = "failed"

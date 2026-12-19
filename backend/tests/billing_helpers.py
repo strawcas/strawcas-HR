@@ -58,7 +58,10 @@ def provider(settings, handler=None):
             "endpoint_secret_key": settings.paddle_webhook_secret.get_secret_value(),
         },
         "/prices": prices,
-        "/currencies": [{"code": "USD", "minimum_payment_amount": "50"}],
+        "/currencies": [
+            {"code": "USD", "minimum_payment_amount": "50"},
+            {"code": "EUR", "minimum_payment_amount": "50"},
+        ],
     }
 
     def respond(request):
@@ -87,6 +90,8 @@ def reserve(factory, catalog, key="day_pass", org=None):
         db.add(
             Purchase(
                 id="attempt",
+                currency="USD",
+                quoted_amount=0 if PRICES[key].trial else int(PRICES[key].amount),
                 environment="sandbox",
                 organization_id=org,
                 offer=PRICES[key].offer,
@@ -181,7 +186,17 @@ class SandboxAPI:
 
         if path == "/pricing-preview":
             return ok(
-                {"currency_code": "USD", "details": {"line_items": [{"totals": {"total": "100"}}]}}
+                {
+                    "currency_code": body["currency_code"],
+                    "details": {
+                        "line_items": [
+                            {
+                                "price": {"id": body["items"][0]["price_id"]},
+                                "totals": {"total": "89"},
+                            }
+                        ]
+                    },
+                }
             )
         if path == "/customers":
             if not body:

@@ -47,6 +47,8 @@ def test_exact_pass_and_trial_boundaries(pilot):
         db.add(
             Purchase(
                 id="trial",
+                currency="USD",
+                quoted_amount=0,
                 customer_id="ctm_test",
                 organization_id=org_id,
                 environment="sandbox",
@@ -167,6 +169,8 @@ def test_late_expired_pass_cannot_shorten_a_screening_pause(pilot):
         db.add(
             Purchase(
                 id="again",
+                currency="USD",
+                quoted_amount=100,
                 customer_id="ctm_test",
                 organization_id=org_id,
                 environment="sandbox",
