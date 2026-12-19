@@ -195,3 +195,11 @@ The public header centers the wordmark above the navigation below 768 pixels. On
 Use [Publish a frontend update](../labs/aws_refresh_frontend.ipynb) to publish a committed frontend revision to the existing AWS web stack. It reuses the deployed Lambda package and checks that CloudFormation proposes only a web code update. It verifies the live home page and health endpoint after deployment.
 
 CloudFormation can list the public Lambda URL as a conditional change because it references the web function ARN. The notebook accepts that dependency only when the preview shows an in-place code update to the function and no direct URL changes.
+
+## AWS screening cost fix
+
+Use [the screening update notebook](../labs/aws_fix_screening.ipynb) with the original pilot's local release record and the repository Python kernel. The first cell disables the one-minute screening schedule while keeping the website online. **Run All** also upgrades the deployed ZIPs, checks the dispatcher and enables ten-minute recovery. Avoid rerunning the original full deployment notebook, which can restore one-minute polling.
+
+The upgrade uses the pilot's existing PostgreSQL queue. New screening requests notify the dispatcher after commit. Recovery handles missed deliveries, due retries, expired claims and autofill receipt cleanup. Empty checks skip AgentCore. The dispatcher reads the existing worker secret to connect to the database. Keep the pilot synthetic-only.
+
+Run `uv run --no-sync pytest labs/aws` for offline lab checks. The original AWS template and deployed packages were checked read-only and the revised template passed AWS validation. The upgrade has not been deployed or verified end to end in AWS.
