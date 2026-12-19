@@ -49,6 +49,9 @@ export default function PublicLayout() {
             <Link className="site-nav-link" to={WORKFLOW_LINK}>
               How it works
             </Link>
+            <Link className="site-nav-link" to="/pricing">
+              Pricing
+            </Link>
             <Link className="site-nav-link" to={FAQ_LINK}>
               FAQ
             </Link>

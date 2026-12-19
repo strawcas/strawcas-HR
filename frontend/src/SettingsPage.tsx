@@ -59,8 +59,10 @@ export default function SettingsPage({
         />
       ) : section === 'subscription' && me.organization ? (
         <SubscriptionSettings
-          subscription={me.subscription}
-          admin={me.member?.role === 'admin'}
+          key={me.organization.id + me.member?.id + me.member?.role}
+          me={me}
+          token={token}
+          refresh={refresh}
         />
       ) : (
         <Profile

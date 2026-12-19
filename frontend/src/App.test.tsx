@@ -573,20 +573,20 @@ test('manages organization and staff and shows recruiter settings', async () => 
   expect(screen.queryByText('Join codes')).toBeNull()
 })
 
-test('shows subscription pricing and keeps purchases disabled', () => {
+test('shows USD reference prices with unavailable billing', async () => {
   render(
     <MemoryRouter initialEntries={['/settings?section=subscription']}>
       <SettingsPage me={me} token="test" refresh={vi.fn()} />
     </MemoryRouter>,
   )
-  expect(screen.getByText('$10')).toBeTruthy()
-  expect(screen.getByText('$48 every six months')).toBeTruthy()
-  expect(screen.getByText('$72 per year')).toBeTruthy()
+  expect(await screen.findByText('Billing is unavailable.')).toBeTruthy()
+  for (const amount of ['US$1', 'US$10', 'US$48', 'US$72'])
+    expect(screen.getByText(amount)).toBeTruthy()
   expect(
-    screen.getByRole<HTMLButtonElement>('button', { name: 'Choose Yearly' })
+    screen.getByRole<HTMLButtonElement>('button', { name: 'Buy day pass' })
       .disabled,
   ).toBe(true)
-  expect(send).not.toHaveBeenCalled()
+  expect(send.mock.calls.map(([url]) => url)).toEqual(['/api/billing/config'])
 })
 
 test('verifies a new email through the signup and resend forms', async () => {

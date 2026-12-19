@@ -34,6 +34,8 @@ Migration `0015` preserves the start of a screening pause when an expired paymen
 
 Only active Admins can reserve a purchase, reopen an unpaid transaction or request a fresh billing link. The database retains uncertain transactions for reconciliation. A development test with two concurrent Admins created one customer and one transaction. All 13 disposable PostgreSQL tests passed. Self-service and recovery checks used Paddle stand-ins.
 
+Public `/pricing` and Subscription settings share four options. Paddle.js detects the country when a trusted location is unavailable. Admins can reopen verified links at `/checkout`. The `/welcome` page waits for the specific purchase to be confirmed. Thirty-two Vitest tests passed. Chromium exercised checkout, decline, retry, link authorization, confirmation and narrow-screen member access with a local Paddle stand-in. Portal changes and actual payments still need sandbox verification.
+
 ## Local setup
 
 Run from the repository root in PowerShell with Python 3.13, uv, and Node.js:

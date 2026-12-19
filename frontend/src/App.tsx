@@ -30,6 +30,9 @@ import { ApplicantPage, ApplicantsPage } from './ApplicantsPages'
 import DashboardPage from './DashboardPage'
 import { AgentActivity } from './ScreeningPages'
 import LandingPage from './LandingPage'
+import PricingPage from './Pricing'
+import { CheckoutLink, Welcome } from './Checkout'
+import { settingsPath } from './paddle'
 import PublicLayout from './PublicLayout'
 import { PrivacyPage, TermsPage } from './LegalPages'
 import { PRIVACY, TERMS } from './publicPaths'
@@ -156,7 +159,7 @@ function Workspace() {
   const home = recruiting
     ? '/dashboard'
     : member?.role === 'admin' && organization
-      ? '/settings?section=subscription'
+      ? settingsPath
       : '/settings'
   if (
     location.pathname === '/sign-in' ||
@@ -230,14 +233,14 @@ function Workspace() {
         {state === 'grace' && (
           <p className="renewal-reminder" role="status">
             Your organization subscription has expired.{' '}
-            <Link to="/settings?section=subscription">Review renewal</Link>{' '}
-            before recruitment access ends.
+            <Link to={settingsPath}>Review renewal</Link> before recruitment
+            access ends.
           </p>
         )}
         {!available && (
           <p className="renewal-reminder" role="status">
             Recruitment access is locked.{' '}
-            <Link to="/settings?section=subscription">View subscription</Link>.
+            <Link to={settingsPath}>View subscription</Link>.
           </p>
         )}
         <Routes
@@ -281,6 +284,33 @@ function Workspace() {
               />
             </>
           )}
+          {member.role === 'admin' && (
+            <>
+              <Route
+                path="/checkout"
+                element={
+                  <CheckoutLink
+                    org={organization.id}
+                    token={token}
+                    email={me.data.profile.email}
+                    refresh={refresh}
+                  />
+                }
+              />
+              <Route
+                path="/welcome"
+                element={
+                  <Welcome
+                    key={organization.id}
+                    org={organization.id}
+                    token={token}
+                    email={me.data.profile.email}
+                    refresh={refresh}
+                  />
+                }
+              />
+            </>
+          )}
           <Route
             path="/settings"
             element={
@@ -314,6 +344,7 @@ export default function App() {
       <Routes>
         <Route element={<PublicLayout />}>
           <Route index element={<LandingPage />} />
+          <Route path="/pricing" element={<PricingPage />} />
           <Route path={PRIVACY} element={<PrivacyPage />} />
           <Route path={TERMS} element={<TermsPage />} />
         </Route>

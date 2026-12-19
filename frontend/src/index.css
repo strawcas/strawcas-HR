@@ -417,11 +417,22 @@
   text-underline-offset: 0.2em;
 }
 
-.subscription-plans {
+.billing-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 1rem;
   margin-block: 1rem;
+}
+
+@media (max-width: 1120px) {
+  .billing-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 620px) {
+  .billing-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .renewal-reminder {

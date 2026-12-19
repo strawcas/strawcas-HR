@@ -38,7 +38,7 @@ test('Google callback returns a member to the workspace and lets a new account c
     newcomer.getByRole('heading', { name: 'Subscription' }),
   ).toBeVisible()
   await expect(
-    newcomer.getByRole('button', { name: 'Choose Monthly' }),
+    newcomer.getByRole('button', { name: 'Buy day pass' }),
   ).toBeDisabled()
   await expect(
     newcomer.getByRole('link', { name: 'Jobs', exact: true }),
