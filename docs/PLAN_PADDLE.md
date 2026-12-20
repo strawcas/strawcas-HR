@@ -165,9 +165,11 @@ Paddle sandbox reported location-based tax, USD balance and Apple Pay, Bancontac
 | 6 Months | 6 months | 4800 | `pri_01ma9jayrpjwqrhqcfnjn8jm16` | `pri_01ma9jaz267996c37jexw72pz5` |
 | Yearly | 1 year | 7200 | `pri_01ma9jazabcfqkgb9ss3dsaykc` | `pri_01ma9jazjr6q1br7zwknekfx75` |
 
-Without an address, Paddle returned the base USD prices and zero tax. Each explicitly requested currency also matched its full term totals below before address entry. The first address-only previews returned USD for all four countries. All automatic conversions were off. The owner approved enabling GBP, EUR and AUD. Paddle denied the settings update because the connector key lacked `currency_conversion.write`.
+Without an address, Paddle returned the base USD prices and zero tax. The initial address-only previews returned USD for every country. After the owner enabled `currency_conversion.write`, the approved sandbox update enabled automatic conversion for GBP, EUR and AUD. Reading the settings back confirmed exactly those three currencies.
 
-Each cell below shows the full term total with included tax in parentheses. The PH preview used only the address. The other three previews explicitly requested the currency. Standard transaction previews matched the price previews, and each trial transaction preview showed zero due today. All four Day Pass totals exceeded the applicable minimum. These are point-in-time API observations. Automatic localization and browser checkout still require verification.
+Each cell below shows the full term total with included tax in parentheses. Address-only requests for all seven prices returned USD for PH, GBP for GB, EUR for IE and AUD for AU. The automatic totals and taxes matched the earlier explicit currency requests. Standard transaction previews matched the price previews, and each trial transaction preview showed zero due today. All four Day Pass totals exceeded the applicable minimum.
+
+The backend quoted the expected amounts for all 28 combinations of price and currency. In a separate Chromium session, Paddle.js returned the same formatted term totals for all four addresses. Omitting the address returned USD in this session. These point-in-time preview results still need comparison with actual checkout, including a change of address.
 
 | Country and currency | Day Pass | Monthly | 6 Months | Yearly |
 | --- | ---: | ---: | ---: | ---: |
@@ -176,7 +178,7 @@ Each cell below shows the full term total with included tax in parentheses. The 
 | IE EUR | 0.94 (0.18) | 9.37 (1.75) | 44.99 (8.41) | 67.49 (12.62) |
 | AU AUD | 1.55 (0.14) | 15.47 (1.41) | 74.27 (6.75) | 111.40 (10.13) |
 
-Created an active sandbox client token. The local ignored `.env` holds the token, environment, product and price mapping. The application requires a separate sandbox server key. Keep the connector key separate. Grant the backend these [Paddle permissions](https://developer.paddle.com/api-reference/about/permissions/).
+The ignored `.env` holds an active client token, the sandbox catalog and a separate backend API key. The backend key returned `200` for prices, client tokens, checkout URL, notification settings, events, customers, transactions, subscriptions and currencies. The token and all seven prices matched the configured sandbox account. No write permissions were inferred from these reads. The backend needs these [Paddle permissions](https://developer.paddle.com/api-reference/about/permissions/).
 
 - Read checkout settings, client-side tokens, notification settings, notifications, prices and subscriptions.
 - Read and write customers and transactions.

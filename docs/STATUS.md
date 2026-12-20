@@ -42,7 +42,7 @@ On 19 December 2026, `npm run check` passed in an isolated copy without `.env` o
 
 [Sandbox setup and preview results](PLAN_PADDLE.md#sandbox-setup-on-20-december-2026) on 20 December 2026 supersede the initial empty inventory. Development is at `0016`. Four synthetic organizations and five Admins are ready. The existing Monthly and seed fixtures were preserved. The sandbox product, seven prices and client token are configured locally. Philippine previews matched the USD offers and all three trials showed zero due today.
 
-Billing remains disabled pending a dedicated server key and HTTPS sandbox setup. The public site routes `/api` on the same host but still runs a build without billing. Confirm automatic conversions after enabling GBP, EUR and AUD. Signed webhook delivery, actual checkout, renewals and cancellations remain unverified. Refund policy, term switching and live approval remain open.
+The separate backend key passed all nine sandbox read checks. Address-only previews automatically selected USD in PH, GBP in GB, EUR in IE and AUD in AU. The public site serves `/api` on the same host but runs a build without billing. Checkout remains disabled pending the separate HTTPS setup and notification destination. Signed delivery, checkout, renewals and cancellation remain unverified.
 
 ## Local setup
 
