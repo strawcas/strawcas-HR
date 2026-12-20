@@ -40,7 +40,9 @@ Migration `0016` stores the checkout currency and quoted amount. The whole-build
 
 On 19 December 2026, `npm run check` passed in an isolated copy without `.env` or Docker access. All 156 Python tests (86.27% coverage), 32 Vitest tests (92.94% line coverage) and 29 Chromium tests passed. `npm run check:postgres` passed 13 tests on disposable PostgreSQL through `0016`. `npm run build` succeeded. No real charges or paid model calls were made.
 
-[Sandbox acceptance](PLAN_PADDLE.md#verification-record--19-december-2026) remains open. The read-only inventory was empty. Tax, currency conversion and balance settings need access review before catalog setup. The development migration, HTTPS endpoints, synthetic organizations and end-to-end checkout remain pending. Keep billing disabled until configured. Refund policy, term switching and live approval remain open.
+[Sandbox setup and preview results](PLAN_PADDLE.md#sandbox-setup-on-20-december-2026) on 20 December 2026 supersede the initial empty inventory. Development is at `0016`. Four synthetic organizations and five Admins are ready. The existing Monthly and seed fixtures were preserved. The sandbox product, seven prices and client token are configured locally. Philippine previews matched the USD offers and all three trials showed zero due today.
+
+Billing remains disabled pending a dedicated server key and HTTPS sandbox setup. The public site routes `/api` on the same host but still runs a build without billing. Confirm automatic conversions after enabling GBP, EUR and AUD. Signed webhook delivery, actual checkout, renewals and cancellations remain unverified. Refund policy, term switching and live approval remain open.
 
 ## Local setup
 

@@ -110,9 +110,9 @@ Use **Buy day pass** and **Subscribe** to open `Paddle.Checkout.open()` by trans
 Run the following in order. Record each [sandbox criterion](PADDLE.md#4-sandbox-verification) with expected and observed results, relevant IDs, delivery status, stored state and actual access. Separate controlled-clock tests, simulations and observed sandbox transactions. Resolve failures before dependent checks. Document unavailable evidence without secrets or personal data.
 
 - [x] From PowerShell, `npm run check` passes offline without Docker or `.env`, including both 80% coverage gates and Playwright. `npm run check:postgres` passes on disposable PostgreSQL and `npm run build` produces the frontend bundle. Automated checks make zero calls to external services.
-- [ ] Verify the designated development database and synthetic test identities before `npm run db:migrate`. Preserve `straworg`, its Monthly fixture and the legacy seed key. Use separate test organizations for first trials, conversion, failed renewals and scheduled cancellation.
-- [ ] Use `paddle-sandbox` to read `GET /settings/checkout-payment-methods`, `GET /settings/tax`, `GET /settings/balance-currency` and inspect **My account → Settings → Currencies**. Report results and obtain approval before changing these settings.
-- [ ] Use `paddle-sandbox` to inventory all products and prices first. Reuse exact matches, report conflicts and create only missing approved entries. Read back one product and seven prices. Record the real environment, IDs, option, cycle, trial, quantity, currency, amount and approved overrides for both recurring variants. Never fabricate IDs.
+- [x] Verify the designated development database and synthetic test identities before `npm run db:migrate`. Preserve `straworg`, its Monthly fixture and the legacy seed key. Use separate test organizations for first trials, conversion, failed renewals and scheduled cancellation.
+- [x] Use `paddle-sandbox` to read `GET /settings/checkout-payment-methods`, `GET /settings/tax`, `GET /settings/balance-currency` and inspect **My account → Settings → Currencies**. Report results and obtain approval before changing these settings.
+- [x] Use `paddle-sandbox` to inventory all products and prices first. Reuse exact matches, report conflicts and create only missing approved entries. Read back one product and seven prices. Record the real environment, IDs, option, cycle, trial, quantity, currency, amount and approved overrides for both recurring variants. Never fabricate IDs.
 - [ ] Obtain the sandbox client token, set the owner-confirmed default link via `PATCH /settings/checkout-url` or the dashboard and configure the Phase 2 notification destination. Store its secret securely. Run `npm run dev` and verify the API, web app and both workers. Verify token, host, catalog, link and actual signed delivery together. Isolate any simulations from the records used for checkout acceptance.
 - [ ] Compare all four options in PH, GB, IE and AU, including both recurring variants. Match currency, full term, tax and amount due today for identical details. Repeat without a country header and with an address change. Confirm USD in PH and check Day Pass minimums in every enabled currency.
 - [ ] Use [sandbox cards](https://developer.paddle.com/sdks/sandbox/) ending in `0002` for decline and `4242` for success. Test missing payment, competing Admins and retry. A US$1 pass reaches `/welcome`, unlocks only its organization and creates no subscription, trial or renewal. Compare its UTC deadline with the event. Replay and verify no extension.
@@ -149,6 +149,40 @@ The owner deferred the checkout and webhook URLs and synthetic test organization
 | 12 | Scheduled then immediate cancellation | Synthetic cancellation stopped subscription access and preserved an overlapping pass. Check both actions on the paid sandbox subscription. |
 | 13 | Scheduled cancellation takes effect on time | Verify the effective date on a separate subscription. Term switching stays deferred pending proof of the future date and charge. |
 | 14 | Seven days of paid renewal grace | Controlled clocks verified the fixed deadline, lockout and recovery. Staff, public links and screening were tested locally. No sandbox transitions were observed. |
+
+### Sandbox setup on 20 December 2026
+
+Verified the configured development target, schema revision and availability of the synthetic identities. `npm run db:migrate` upgraded `0013` to `0016`. The original `straworg` Monthly subscription, expiry and the separate legacy seed fixture matched before and after migration.
+
+Created four synthetic development organizations. Paddle QA Pass has two Admins for concurrency and trial eligibility checks. Paddle QA Monthly, Paddle QA Renewal and Paddle QA Cancel each have one Admin. All five signed in. The local API returned `200` from `/api/me` with trial eligibility and unsubscribed status and `403` from `/api/jobs`. No email invitations were sent. Keep the test credentials in the ignored `.env.paddle-qa` file.
+
+Paddle sandbox reported location-based tax, USD balance and Apple Pay, Bancontact, cards and PayPal enabled. The active and archived catalog was empty. Created and read back **Strawcas HR** (`pro_01ma9jaxpgb6sxea934f5aen7x`, SaaS). All seven active prices use quantity one, USD, location-based tax and no fixed overrides. Each free trial requires a payment method. The local catalog validator matched every price.
+
+| Option | Cycle | USD minor units | Sandbox standard price | Sandbox one-day trial price |
+| --- | --- | ---: | --- | --- |
+| Day Pass | Once | 100 | `pri_01ma9jaxyy7jx8n07arnq0b6f9` | None |
+| Monthly | 1 month | 1000 | `pri_01ma9jay7t0c29r9v9gxb537gz` | `pri_01ma9jayg90gnawktfjnszqkq4` |
+| 6 Months | 6 months | 4800 | `pri_01ma9jayrpjwqrhqcfnjn8jm16` | `pri_01ma9jaz267996c37jexw72pz5` |
+| Yearly | 1 year | 7200 | `pri_01ma9jazabcfqkgb9ss3dsaykc` | `pri_01ma9jazjr6q1br7zwknekfx75` |
+
+Without an address, Paddle returned the base USD prices and zero tax. Each explicitly requested currency also matched its full term totals below before address entry. The first address-only previews returned USD for all four countries. All automatic conversions were off. The owner approved enabling GBP, EUR and AUD. Paddle denied the settings update because the connector key lacked `currency_conversion.write`.
+
+Each cell below shows the full term total with included tax in parentheses. The PH preview used only the address. The other three previews explicitly requested the currency. Standard transaction previews matched the price previews, and each trial transaction preview showed zero due today. All four Day Pass totals exceeded the applicable minimum. These are point-in-time API observations. Automatic localization and browser checkout still require verification.
+
+| Country and currency | Day Pass | Monthly | 6 Months | Yearly |
+| --- | ---: | ---: | ---: | ---: |
+| PH USD | 1.00 (0.11) | 10.00 (1.07) | 48.00 (5.14) | 72.00 (7.71) |
+| GB GBP | 0.78 (0.13) | 7.84 (1.31) | 37.62 (6.27) | 56.43 (9.40) |
+| IE EUR | 0.94 (0.18) | 9.37 (1.75) | 44.99 (8.41) | 67.49 (12.62) |
+| AU AUD | 1.55 (0.14) | 15.47 (1.41) | 74.27 (6.75) | 111.40 (10.13) |
+
+Created an active sandbox client token. The local ignored `.env` holds the token, environment, product and price mapping. The application requires a separate sandbox server key. Keep the connector key separate. Grant the backend these [Paddle permissions](https://developer.paddle.com/api-reference/about/permissions/).
+
+- Read checkout settings, client-side tokens, notification settings, notifications, prices and subscriptions.
+- Read and write customers and transactions.
+- Write customer portal sessions.
+
+The public site at `https://www.hr.strawcas.online` serves `/api/health` on the same host. The deployed frontend bundle lacks the checkout route even though the HTML fallback returns `200`. Requests to `/api/billing/config` and `/api/billing/webhook` returned `404`. The sandbox has no default link or notification destination. Wait for a dedicated HTTPS sandbox host running the billing build and worker before configuring either. No deployment, checkout, signed delivery, new paid access or real charge occurred.
 
 ## Separate live review
 
