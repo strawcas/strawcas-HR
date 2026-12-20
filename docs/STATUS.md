@@ -42,7 +42,20 @@ On 19 December 2026, `npm run check` passed in an isolated copy without `.env` o
 
 [Sandbox setup and preview results](PLAN_PADDLE.md#sandbox-setup-on-20-december-2026) on 20 December 2026 supersede the initial empty inventory. Development is at `0016`. Four synthetic organizations and five Admins are ready. The existing Monthly and seed fixtures were preserved. The sandbox product, seven prices and client token are configured locally. Philippine previews matched the USD offers and all three trials showed zero due today.
 
-The separate backend key passed all nine sandbox read checks. Address-only previews automatically selected USD in PH, GBP in GB, EUR in IE and AUD in AU. The public site serves `/api` on the same host but runs a build without billing. Checkout remains disabled pending the separate HTTPS setup and notification destination. Signed delivery, checkout, renewals and cancellation remain unverified.
+The separate backend key passed all nine sandbox read checks. Address-only previews selected USD in PH, GBP in GB, EUR in IE and AUD in AU. The existing AWS site is unchanged. [Sandbox checkout evidence](PLAN_PADDLE.md#sandbox-checkout-on-20-december-2026) covers the pass, trial dates, portal and 19 signed notifications. Actual collections, cancellation taking effect, cross-market checkout comparisons and provider replay remain open.
+
+#### Running the dedicated sandbox on the development PC
+
+[Sandbox pricing](https://hr-sandbox.strawcas.online/pricing) and [local pricing](http://127.0.0.1:8789/pricing) use a separate process on this PC. It serves the built frontend, restricts workspace access to the five synthetic Admins and runs the billing worker and Cloudflare tunnel. The tunnel exposes no recruitment APIs. Keep the PC awake and online for deliveries. Use the ignored `.env.paddle-qa` for test logins. Use only Paddle sandbox test cards.
+
+The launcher and tunnel credentials are local to this PC in `$env:USERPROFILE\StrawcasSandbox`. The launcher is independent of `npm run dev`. It does not start automatically after a reboot. When the sandbox is stopped, run the following from the repository root in PowerShell. Use Ctrl+C to stop a foreground session.
+
+```powershell
+npm run build
+uv run --all-packages --no-sync python "$env:USERPROFILE\StrawcasSandbox\serve.py"
+```
+
+To stop the background session, create the empty file `$env:USERPROFILE\StrawcasSandbox\stop-sandbox`. Remove that flag before restarting. Keep the tunnel configuration and signing secret private.
 
 ## Local setup
 
